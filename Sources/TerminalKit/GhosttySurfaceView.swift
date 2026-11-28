@@ -276,8 +276,29 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     /// a second time if no menu took them. ctrl+Return and ctrl+/ only ever arrive here.
     /// Follows Ghostty's own SurfaceView_AppKit. App keys (⌘Q, ⌘W, ⌘T...) aren't Ghostty
     /// bindings here: GhosttyRuntime's config starts with `keybind = clear`, so they reach the menus.
+    /// ⌘V with only an image on the clipboard (a screenshot): there's no text to paste, so the
+    /// program gets ctrl+V and reads the clipboard itself, as Claude Code does. Herdr's
+    /// `terminal.paste` does the same; iTerm too.
+    private func pasteImageAsControlV(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "v" else { return false }
+        let board = NSPasteboard.general
+        guard board.string(forType: .string) == nil,
+              !board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]),
+              board.canReadObject(forClasses: [NSImage.self]) else { return false }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let key = NSEvent.keyEvent(with: type, location: event.locationInWindow, modifierFlags: .control,
+                                             timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+                                             characters: "\u{16}", charactersIgnoringModifiers: "v",
+                                             isARepeat: false, keyCode: event.keyCode) else { return false }
+            type == .keyDown ? keyDown(with: key) : keyUp(with: key)
+        }
+        return true
+    }
+
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, let surface, window?.firstResponder === self else { return false }
+        if pasteImageAsControlV(event) { return true }
         var ev = keyEvent(GHOSTTY_ACTION_PRESS, event)
         var flags = ghostty_binding_flags_e(0)
         let isBinding = (event.characters ?? "").withCString { ptr in

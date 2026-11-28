@@ -12,6 +12,8 @@ import HerdrCore
 //   tells herdr-core (FOCUS) and takes the size (RESIZE) only on focus, as herdr-app does;
 // - without focus, what the surface writes can only be its replies to a program's queries:
 //   those go as AUTOMATIC_INPUT, which never takes the size;
+// - it tells herdr-core the surface's colors (display, FACTS), so a program asking for the
+//   background (Claude Code's auto theme) gets the surface's, and hears of light/dark changes;
 // - no detach key: ctrl+\ reaches the program.
 
 setvbuf(stdout, nil, _IONBF, 0)
@@ -93,6 +95,27 @@ func sendSize() {
 // Ask the surface for focus reports before anything else is drawn.
 write(focusOn)
 
+// The surface's colors and cell size, for herdr-core to answer the program's own queries
+// with (as herdr-app tells it): asked now, told on attach, and told again (FACTS) after a
+// light/dark change (mode 2031) or a focus. The replies never reach the program.
+var facts = DisplayFacts(), told: DisplayFacts?
+write(DisplayReport.schemeOn + DisplayReport.query)
+/// Keys typed while we waited for the replies: sent once attached.
+var early = Data()
+do {
+    var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    let deadline = Date().addingTimeInterval(0.5)
+    var chunk = [UInt8](repeating: 0, count: 4096)
+    while facts.json == nil || facts.cell == nil || facts.cursor == nil, Date() < deadline {
+        guard poll(&pfd, 1, Int32(max(1, deadline.timeIntervalSinceNow * 1000))) > 0 else { break }
+        let n = read(STDIN_FILENO, &chunk, chunk.count)
+        guard n > 0 else { break }
+        var data = Data(chunk[0..<n])
+        DisplayReport.extract(from: &data).forEach { facts.apply($0) }
+        early += data
+    }
+}
+
 let attachDone = DispatchSemaphore(value: 0)
 Task.detached {
     do {
@@ -100,6 +123,7 @@ Task.detached {
         var params: JSON = ["terminal": .string(address), "cols": .number(Double(s.cols)), "rows": .number(Double(s.rows)),
                             "history": .number(Double(history))]
         if !active { params["resumed"] = true }
+        if let display = facts.json { params["display"] = display; told = facts }
         let result = try await client.call("terminal.attach", params)
         guard let channel = result["channel"].int.map(UInt32.init) else { finish(1, "herdr-mac-attach: no channel") }
         state.lock.withLock {
@@ -113,6 +137,7 @@ Task.detached {
                 // A program turning focus reports off would leave us blind to focus: keep them on
                 // (herdr-core still decides what the program itself is told).
                 if bytes.range(of: focusOff) != nil { write(focusOn) }
+                if bytes.range(of: DisplayReport.schemeOff) != nil { write(DisplayReport.schemeOn) }
                 client.credit(channel: channel, bytes: bytes.count)
             case .closed, .lost:
                 finish(0)
@@ -139,10 +164,25 @@ winch.resume()
 attachDone.wait()
 var buffer = [UInt8](repeating: 0, count: 64 * 1024)
 while true {
-    let n = read(STDIN_FILENO, &buffer, buffer.count)
-    if n < 0 && errno == EINTR { continue }
-    if n <= 0 { finish(0) }
-    var data = Data(buffer[0..<n])
+    var data: Data
+    if !early.isEmpty {
+        data = early
+        early = Data()
+    } else {
+        let n = read(STDIN_FILENO, &buffer, buffer.count)
+        if n < 0 && errno == EINTR { continue }
+        if n <= 0 { finish(0) }
+        data = Data(buffer[0..<n])
+    }
+    // Replies to our display queries: herdr-core hears them as FACTS, the program never does.
+    // A light/dark change asks for the (new) colors.
+    for report in DisplayReport.extract(from: &data) {
+        if case .scheme = report { write(DisplayReport.query) } else { facts.apply(report) }
+    }
+    if facts != told, let json = facts.json {
+        told = facts
+        send(.facts, json.data())
+    }
     // Focus reports from the surface: herdr-core hears them as FOCUS, the program never sees
     // them raw. Focus in also takes the size, as a click does in herdr-app.
     for (report, on) in [(focusIn, true), (focusOut, false)] {
@@ -150,7 +190,7 @@ while true {
             data.removeSubrange(r)
             state.lock.lock(); state.focused = on; state.lock.unlock()
             send(.focus, Data([on ? 1 : 0]))
-            if on { sendSize() }
+            if on { sendSize(); write(DisplayReport.query) }
         }
     }
     guard !data.isEmpty else { continue }

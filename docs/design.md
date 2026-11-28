@@ -61,7 +61,10 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   unless it's the one shown, learns keyboard focus from the surface (focus reporting on its
   own pty) and only then sends FOCUS and RESIZE, and sends what the surface writes without
   focus (replies to a program's queries) as AUTOMATIC_INPUT, which never takes the size.
-  It has no detach key.
+  It tells herdr-core the surface's colors and cell size (`display` on attach, FACTS after a
+  light/dark change or a focus), asked from the surface on its own pty, so herdr-core answers
+  a program's color queries with them and tells it of light/dark changes (Claude Code's auto
+  theme). It has no detach key.
 - The window keeps the last eight terminals attached (hidden ones don't draw), so switching
   back to one shows it at once.
 

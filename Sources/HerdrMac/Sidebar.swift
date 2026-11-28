@@ -117,7 +117,17 @@ struct ProgramIcon: View {
             }
         }
         .frame(width: 22, height: 22)
-        .glassEffect(.regular, in: .rect(cornerRadius: 6))
+        .modifier(Tile())
+    }
+}
+
+/// The glass tile behind a row's icon. Regular glass is loud in an active window in dark
+/// mode: there it's darkened; in light mode it's clear glass.
+private struct Tile: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View {
+        content.glassEffect(scheme == .dark ? .regular.tint(.black.opacity(0.25)) : .clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 

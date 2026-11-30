@@ -329,35 +329,37 @@ struct NewSpaceDrop: View {
     }
 }
 
-/// Whether a row of the sidebar is being dragged: from a press in its table that then moves,
-/// until no mouse button is down any more (a drag session doesn't hand out its release).
+/// Whether a row of the sidebar is being dragged: from a press in its table until no mouse
+/// button is down any more (a drag session doesn't hand out its release). Only once a drag
+/// really began, which writes the drag pasteboard: a click that slips a pixel isn't one.
 @MainActor @Observable
 final class TabDragWatch {
     static let shared = TabDragWatch()
     var dragging = false
     @ObservationIgnored weak var table: NSTableView?
-    @ObservationIgnored private var pressedInTable = false
     @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var timer: Timer?
 
     private init() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged]) { [weak self] event in
-            MainActor.assumeIsolated { self?.saw(event) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.pressed(event) }
             return event
         }
     }
 
-    private func saw(_ event: NSEvent) {
-        guard let table, event.window === table.window else { return }
-        if event.type == .leftMouseDown {
-            pressedInTable = table.bounds.contains(table.convert(event.locationInWindow, from: nil))
-        } else if pressedInTable, !dragging {
-            dragging = true
-            Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
-                MainActor.assumeIsolated {
-                    guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+    private func pressed(_ event: NSEvent) {
+        guard let table, event.window === table.window,
+              table.bounds.contains(table.convert(event.locationInWindow, from: nil)) else { return }
+        let drags = NSPasteboard(name: .drag), count = drags.changeCount
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                if NSEvent.pressedMouseButtons & 1 == 0 {
                     timer.invalidate()
-                    self?.dragging = false
-                    self?.pressedInTable = false
+                    self.dragging = false
+                } else if !self.dragging, drags.changeCount != count {
+                    self.dragging = true
                 }
             }
         }

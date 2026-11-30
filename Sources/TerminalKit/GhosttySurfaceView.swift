@@ -95,13 +95,12 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         ghostty_surface_set_display_id(surface, id)
     }
 
+    /// The pointer Ghostty asks for: a hand over a link (with ⌘), else the text pointer, also
+    /// while a program takes the mouse (Ghostty shows an arrow then; iTerm and Terminal.app
+    /// keep the text pointer). Set now when the pointer is over the terminal.
     func setCursor(_ shape: ghostty_action_mouse_shape_e) {
-        cursorShape = switch shape {
-        case GHOSTTY_MOUSE_SHAPE_POINTER: .pointingHand
-        case GHOSTTY_MOUSE_SHAPE_DEFAULT: .arrow
-        default: .iBeam
-        }
-        window?.invalidateCursorRects(for: self)
+        cursorShape = shape == GHOSTTY_MOUSE_SHAPE_POINTER ? .pointingHand : .iBeam
+        if let window, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { cursorShape.set() }
     }
 
     // MARK: Size and focus
@@ -176,11 +175,13 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         ghostty_surface_set_size(surface, UInt32(size.width), UInt32(size.height))
     }
 
-    public override func resetCursorRects() { addCursorRect(bounds, cursor: cursorShape) }
+    /// The pointer as it enters (the tracking area's cursorUpdate), as Apple suggests over cursor
+    /// rects: it follows hiding and showing (switching tabs) by itself.
+    public override func cursorUpdate(with event: NSEvent) { cursorShape.set() }
 
     public override func updateTrackingAreas() {
         if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .inVisibleRect, .activeAlways], owner: self)
+        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .inVisibleRect, .activeAlways], owner: self)
         addTrackingArea(area)
         trackingArea = area
         super.updateTrackingAreas()

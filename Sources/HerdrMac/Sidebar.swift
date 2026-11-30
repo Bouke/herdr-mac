@@ -60,6 +60,12 @@ struct Sidebar: View {
                 }
             }
         }
+        .onAppear {
+            DebugHarness.dropTab = { tab, space, row in
+                guard let space = store.spaces.first(where: { $0.id == space }) else { return }
+                move(tab, to: space, atRow: row, rows: rows(of: space))
+            }
+        }
         .listStyle(.sidebar)
         .background(ListRefusesFocus())
         .font(look.uiFont)

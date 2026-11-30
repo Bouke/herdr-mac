@@ -28,6 +28,9 @@ enum DebugHarness {
     @MainActor static func trace(_ line: String) { traces.append(line); if traces.count > 100 { traces.removeFirst() } }
     /// The window's switcher, as the Go menu calls it.
     @MainActor static var navigate: ((Navigation) -> Void)?
+    /// The sidebar's drop, as a drag ending between its rows performs it.
+    @MainActor static var dropTab: ((_ tab: String, _ space: String, _ row: Int) -> Void)?
+    @MainActor static var store: HerdrStore?
     private nonisolated(unsafe) static var sources: [DispatchSourceSignal] = []
 
     static func install() {
@@ -145,6 +148,32 @@ enum DebugHarness {
             let runtime = GhosttyRuntime.shared
             runtime.apply(settings: runtime.settings, keys: runtime.keys, dark: arg == "dark")
             log.append("scheme \(arg)"); delay = 0
+        case "rows":
+            // The sidebar's rows in screen points, top-left origin (CGEvent's), with what each
+            // shows: for driving a real mouse (scripts/mousedriver) at them.
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            guard let window, let table = window.contentView.map(tables)?.first, let store else { finish("no sidebar"); return }
+            var labels: [String] = []
+            for space in store.spaces {
+                labels.append("header \(store.displayName(space)) \(space.id)")
+                for tab in space.tabs { for a in tab.terminals where store.terminals[a]?.isLive == true { labels.append("row \(a) tab \(tab.id)") } }
+            }
+            if !store.looseTerminals.isEmpty { labels.append("header Other terminals") ; labels += store.looseTerminals.map { "row \($0.address)" } }
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            for i in 0..<table.numberOfRows {
+                let r = window.convertToScreen(table.convert(table.rect(ofRow: i), to: nil))
+                log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f  %@", i, r.minX, top - r.maxY, r.width, r.height, i < labels.count ? labels[i] : "?"))
+            }
+            delay = 0
+        case "droptab":
+            // droptab <tab> <space> <row>: what dropping a dragged tab between rows does.
+            let v = arg.split(separator: " ").map(String.init)
+            guard v.count == 3, let row = Int(v[2]), let dropTab else { finish("bad droptab: \(arg)"); return }
+            dropTab(v[0], v[1], row)
+            delay = 1
+        case "doc":
+            log.append("doc: " + (store?.spaces.map { "\($0.id.prefix(8))[\($0.tabs.map { String($0.id.prefix(8)) }.joined(separator: ","))]" }.joined(separator: " ") ?? "-"))
+            delay = 0
         case "where": log.append("where: \(window.map { "\($0.frame)" } ?? "no window")"); delay = 0
         case "frame":
             // frame x y w h: move the window as a person would (autosave sees it).
@@ -297,6 +326,8 @@ enum DebugHarness {
 /// (`scripts/bundle.sh debug`).
 enum DebugHarness {
     @MainActor static var navigate: ((Navigation) -> Void)?
+    @MainActor static var dropTab: ((_ tab: String, _ space: String, _ row: Int) -> Void)?
+    @MainActor static var store: HerdrStore?
     static func install() {}
     static func trace(_ line: String) {}
 }

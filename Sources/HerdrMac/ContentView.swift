@@ -109,7 +109,7 @@ struct ContentView: View {
             if case .success(let url) = result { newSpace(url.path) }
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
-        .onAppear { DebugHarness.navigate = navigate }
+        .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store }
         .background(WindowKeys(selection: selection, navigate: navigate, closeTab: requestCloseTab))
         .alert("Close this tab?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                presenting: closing) { request in

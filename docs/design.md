@@ -91,7 +91,10 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   `~/Library/CloudStorage/OneDrive-*`, offers newer builds in the toolbar, checks the zip and
   replaces itself.
 - Packaging: SwiftPM and `scripts/bundle.sh`; no .xcodeproj. Debug builds include test hooks
-  (`DebugHarness`: snapshots and scripted keys over signals); release builds don't.
+  (`DebugHarness`: snapshots, scripted keys, the sidebar's rows on screen and its drop, over
+  signals); release builds don't. What only a real mouse does (dragging in the list) goes
+  through `scripts/mousedriver.sh`, a small app that moves the pointer from a script; it needs
+  Accessibility permission once, and moves the person's pointer, so only when they say so.
 - The icon is an Icon Composer file (`Resources/AppIcon.icon`), compiled by `actool`, so
   macOS draws it in Liquid Glass, with its own dark, clear and tinted versions.
 

@@ -135,6 +135,12 @@ enum DebugHarness {
             delay = 0
         case "menu": log.append("menu: \(goMenu())"); delay = 0
         case "quit": NSApp.terminate(nil); delay = 0
+        case "tables":
+            // How the window's tables take the keyboard (the sidebar list should refuse it).
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            let found = window?.contentView.map(tables) ?? []
+            log.append("tables: " + found.map { "\(type(of: $0)) refuses=\($0.refusesFirstResponder) rows=\($0.numberOfRows)" }.joined(separator: ", "))
+            delay = 0
         case "scheme":
             // scheme light|dark: as if the Mac changed appearance, for the terminals only.
             let runtime = GhosttyRuntime.shared

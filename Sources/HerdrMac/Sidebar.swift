@@ -54,6 +54,7 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .background(ListRefusesFocus())
         .font(look.uiFont)
         .overlay {
             if case .connected = store.connection, store.spaces.isEmpty, store.liveTerminals.isEmpty {
@@ -186,6 +187,42 @@ struct StatusMark: View {
         case .idle, nil:
             // Nothing to say: idle agents and plain shells stay quiet, as in Herdr.
             EmptyView()
+        }
+    }
+}
+
+/// A click on a row selects it but leaves the keyboard where it was: the terminal takes it
+/// right after. Otherwise the list would take focus for a moment and its selection would
+/// flash in the accent colour, then turn grey once the terminal has focus (a sidebar shows
+/// the accent only while it has the keyboard). Switching keys (⌃⇥, ⌘1…9) are the window's.
+private struct ListRefusesFocus: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Finder() }
+    func updateNSView(_ view: NSView, context: Context) { (view as? Finder)?.apply() }
+
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        /// The list's table: the nearest one around this view.
+        func apply() {
+            var ancestor = superview
+            for _ in 0..<6 {
+                guard let a = ancestor else { return }
+                if let table = Self.table(in: a) {
+                    table.refusesFirstResponder = true
+                    if window?.firstResponder === table { window?.makeFirstResponder(nil) }
+                    return
+                }
+                ancestor = a.superview
+            }
+        }
+
+        private static func table(in view: NSView) -> NSTableView? {
+            if let t = view as? NSTableView { return t }
+            for sub in view.subviews { if let t = table(in: sub) { return t } }
+            return nil
         }
     }
 }

@@ -71,8 +71,24 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
 
     /// Hidden (kept for quick switching): libghostty skips drawing it.
     public func setVisible(_ visible: Bool) {
+        shown = visible
+        syncOcclusion()
+    }
+
+    private var shown = true
+
+    /// Drawn only while shown here and its window is visible at all (not minimized, hidden
+    /// or covered), as Ghostty's own app does.
+    private func syncOcclusion() {
         guard let surface else { return }
-        ghostty_surface_set_occlusion(surface, visible)
+        let windowVisible = window.map { $0.occlusionState.contains(.visible) } ?? false
+        ghostty_surface_set_occlusion(surface, shown && windowVisible)
+    }
+
+    /// The screen it's on: libghostty draws in step with that display's refresh (vsync).
+    private func syncDisplay() {
+        guard let surface, let id = window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { return }
+        ghostty_surface_set_display_id(surface, id)
     }
 
     func setCursor(_ shape: ghostty_action_mouse_shape_e) {
@@ -122,6 +138,14 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.syncFocus() } }
             })
         }
+        keyObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncOcclusion() }
+        })
+        keyObservers.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncDisplay() }
+        })
+        syncDisplay()
+        syncOcclusion()
     }
 
     public override func setFrameSize(_ newSize: NSSize) {

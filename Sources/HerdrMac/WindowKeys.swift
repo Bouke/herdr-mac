@@ -47,6 +47,11 @@ struct WindowKeys: NSViewRepresentable {
                 }
                 guard let window = self.window, event.window === window, window.attachedSheet == nil else { return event }
                 DebugHarness.trace("keyDown \(event.keyCode) '\(event.characters(byApplyingModifiers: []) ?? "?")' mods \(event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue >> 16) → \(Self.isCloseTab(event) ? "close tab" : Self.navigation(for: event).map { "\($0)" } ?? "not ours")")
+                if Self.isFullScreen(event) {
+                    self.swallowed.insert(event.keyCode)
+                    window.toggleFullScreen(nil)
+                    return nil
+                }
                 if Self.isCloseTab(event) {
                     self.swallowed.insert(event.keyCode)
                     self.closeTab?()
@@ -81,6 +86,16 @@ struct WindowKeys: NSViewRepresentable {
         static func isCloseTab(_ event: NSEvent) -> Bool {
             event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command]
                 && event.characters(byApplyingModifiers: []) == "w"
+        }
+
+        /// Full screen: ⌃⌘F and fn F (macOS's own, as in Herdr's keys), and ⌘↩ (iTerm's).
+        /// Here rather than only in the menu: the terminal would take ⌘↩ otherwise.
+        static func isFullScreen(_ event: NSEvent) -> Bool {
+            let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let f = event.characters(byApplyingModifiers: []) == "f"
+            return (mods == [.command] && [36, 76].contains(event.keyCode))
+                || (mods == [.command, .control] && f)
+                || (mods.isEmpty && event.modifierFlags.contains(.function) && f)
         }
 
         static func navigation(for event: NSEvent) -> Navigation? {

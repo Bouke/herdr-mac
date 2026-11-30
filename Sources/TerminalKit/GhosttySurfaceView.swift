@@ -36,6 +36,7 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
             }
         }
         updateTrackingAreas()
+        registerForDraggedTypes(Self.dropTypes)
         setColorScheme(dark: GhosttyRuntime.shared.dark)
         schemeObserver = NotificationCenter.default.addObserver(forName: GhosttyRuntime.colorSchemeChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setColorScheme(dark: GhosttyRuntime.shared.dark) }
@@ -72,6 +73,9 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     /// Hidden (kept for quick switching): libghostty skips drawing it.
     public func setVisible(_ visible: Bool) {
         shown = visible
+        // Hidden for AppKit too, not only transparent: a drop goes to the frontmost view that
+        // takes it, which would otherwise be a kept terminal stacked over the shown one.
+        isHidden = !visible
         syncOcclusion()
     }
 
@@ -243,6 +247,40 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     private func perform(_ action: String) {
         guard let surface else { return }
         _ = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+    }
+
+    /// Files dropped in (a screenshot onto Claude Code) are pasted as their paths, escaped
+    /// for a shell; text as text. Through the program's paste handling, like a paste.
+    static let dropTypes: [NSPasteboard.PasteboardType] = [.fileURL, .string]
+
+    public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        !shown || Set(sender.draggingPasteboard.types ?? []).isDisjoint(with: Self.dropTypes) ? [] : .copy
+    }
+
+    public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard shown, let surface else { return false }
+        let parts = (sender.draggingPasteboard.pasteboardItems ?? []).compactMap { item -> String? in
+            if let plist = item.propertyList(forType: .fileURL),
+               let url = NSURL(pasteboardPropertyList: plist, ofType: .fileURL) as URL?, url.isFileURL {
+                return Self.escapeForShell(url.path)
+            }
+            return item.string(forType: .string)
+        }
+        guard !parts.isEmpty else { return false }
+        let text = parts.joined(separator: " ")
+        text.withCString { ghostty_surface_paste_text(surface, $0, UInt(text.utf8.count)) }
+        window?.makeFirstResponder(self)
+        return true
+    }
+
+    /// Backslashes before shell-special characters, as Ghostty pastes dropped paths.
+    static func escapeForShell(_ path: String) -> String {
+        var out = ""
+        for c in path {
+            if "\\ ()[]{}<>\"'`!#$&;|*?\t".contains(c) { out.append("\\") }
+            out.append(c)
+        }
+        return out
     }
 
     public override func mouseMoved(with event: NSEvent) {

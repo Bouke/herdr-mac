@@ -77,7 +77,9 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 ### App
 
 - Sidebar: spaces as sections, each tab's terminals as rows (idle ones lighter), terminals
-  no tab holds under "Other terminals"; mods placed in the sidebar sit under the list.
+  no tab holds under "Other terminals"; mods placed in the sidebar sit under the list. A row
+  drags its tab (all of a split tab's rows) between rows, within its space or to another;
+  the tab's terminals get the new space's `herdr.space` label too.
 - Keys (a per-window key monitor, before the terminal and the menus): ctrl+tab / ⌘⇧] [ tab
   next/previous, ⌘1…9 tab N, ⌘⌥] [ space, ctrl+1…9 space N, ⌘] [ agent. File menu: New Tab
   ⌘T, New Space ⌘N (folder picker), Close Tab ⌘W (asks when a program still runs).

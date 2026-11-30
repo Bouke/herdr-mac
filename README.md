@@ -24,6 +24,8 @@ open build/HerdrMac.app
 - The sidebar lists Herdr's spaces and tabs with each agent's status; click one to work in
   it. Terminals stay alive in herdr-core when you switch or quit.
 - ⌘T new tab, ⌘N new space (pick a folder), ⌘W close tab (asks while a program runs).
+  Drag a tab in the sidebar to reorder it or move it to another space. herdr-app needn't
+  run: herdr-mac keeps Herdr's spaces and tabs itself.
 - ctrl+tab / ⌘⇧] ⌘⇧[ next/previous tab, ⌘1…9 tab N, ⌘⌥] ⌘⌥[ next/previous space,
   ctrl+1…9 space N, ⌘] ⌘[ next/previous agent. Closing or ending a tab goes back to the
   one you came from.

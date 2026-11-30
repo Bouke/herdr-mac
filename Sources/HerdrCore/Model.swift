@@ -312,6 +312,15 @@ public enum HerdrDocument {
         node["children"] = .array(c)
     }
 
+    /// Where among a space's tabs (not counting the dragged one) a drop between rows puts a
+    /// tab: after every tab with a row above the line, so between two rows of a split tab
+    /// it goes after that tab. `rows`: each row's tab id, top to bottom.
+    public static func tabIndex(dropping id: String, atRow row: Int, rows: [String]) -> Int {
+        var before: [String] = []
+        for tab in rows.prefix(row) where tab != id && !before.contains(tab) { before.append(tab) }
+        return before.count
+    }
+
     /// New ids in Herdr's shape (`sp…` / `tb…` + 32 hex), so herdr-app adopts them.
     public static func newId(_ prefix: String) -> String {
         prefix + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()

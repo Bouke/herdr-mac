@@ -267,3 +267,11 @@ import Testing
     #expect(HerdrDocument.spaces(from: try #require(HerdrDocument.removing(tab: "tb1", in: doc)))[0].tabs.map(\.id) == ["tb2"])
 }
 
+@Test func aDropBetweenRowsLandsBetweenTabs() {
+    let rows = ["a", "b", "b", "c"] // tab b is split: two rows
+    #expect(HerdrDocument.tabIndex(dropping: "x", atRow: 0, rows: rows) == 0)
+    #expect(HerdrDocument.tabIndex(dropping: "x", atRow: 2, rows: rows) == 2, "inside a split tab: after it")
+    #expect(HerdrDocument.tabIndex(dropping: "x", atRow: 4, rows: rows) == 3)
+    #expect(HerdrDocument.tabIndex(dropping: "a", atRow: 3, rows: rows) == 1, "its own rows don't count")
+    #expect(HerdrDocument.tabIndex(dropping: "c", atRow: 1, rows: rows) == 1)
+}

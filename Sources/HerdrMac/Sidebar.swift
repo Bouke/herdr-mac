@@ -1,6 +1,7 @@
 import AppKit
 import HerdrCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Herdr's spaces as sections, each tab's terminals as rows, then terminals no tab shows.
 struct Sidebar: View {
@@ -27,12 +28,18 @@ struct Sidebar: View {
         List(selection: $selection) {
             ForEach(store.spaces) { space in
                 Section {
-                    ForEach(space.tabs) { tab in
-                        ForEach(tab.terminals.filter { store.terminals[$0]?.isLive == true }, id: \.self) { address in
-                            TerminalRow(terminal: store.terminals[address]!, tab: tab, split: tab.terminals.count > 1)
-                                .tag(address)
-                                .id(address)
-                        }
+                    let rows = rows(of: space)
+                    ForEach(rows, id: \.address) { row in
+                        TerminalRow(terminal: store.terminals[row.address]!, tab: row.tab, split: row.tab.terminals.count > 1)
+                            .tag(row.address)
+                            .id(row.address)
+                            // A row drags its whole tab (a split tab's rows move together).
+                            .draggable(TabDrag(id: row.tab.id))
+                    }
+                    // Dropped between rows, here or in another space: the tab moves there,
+                    // with the list's own insertion line showing where.
+                    .dropDestination(for: TabDrag.self) { items, index in
+                        if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
                     }
                 } header: {
                     // The space's most urgent state right after its name: a header has
@@ -62,6 +69,31 @@ struct Sidebar: View {
             }
         }
     }
+}
+
+extension Sidebar {
+    struct Row { let tab: SpaceTab; let address: String }
+
+    /// A space's rows: each tab's live terminals, in order.
+    func rows(of space: Space) -> [Row] {
+        space.tabs.flatMap { tab in tab.terminals.filter { store.terminals[$0]?.isLive == true }.map { Row(tab: tab, address: $0) } }
+    }
+
+    func move(_ id: String, to space: Space, atRow index: Int, rows: [Row]) {
+        let at = HerdrDocument.tabIndex(dropping: id, atRow: index, rows: rows.map(\.tab.id))
+        Task {
+            do { try await store.moveTab(id, to: space.id, at: at) }
+            catch { NSLog("herdr-mac: moving tab \(id) failed: \(error)") }
+        }
+    }
+}
+
+/// What a dragged tab carries: its id, as a type of its own, so the terminal (which takes
+/// dropped text and files) and other apps don't take it for something to paste.
+struct TabDrag: Codable, Transferable {
+    let id: String
+    static let type = UTType(importedAs: "dev.herdr-mac.tab")
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: type) }
 }
 
 struct TerminalRow: View {

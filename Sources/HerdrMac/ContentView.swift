@@ -103,7 +103,8 @@ struct ContentView: View {
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTab: newShell,
-                                                           newSpace: { pickingFolder = true }, closeTab: requestCloseTab))
+                                                           newSpace: { pickingFolder = true }, closeTab: requestCloseTab,
+                                                           openRecent: openRecent))
         // New Space…: the native folder picker, starting next to the folder you're in.
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { newSpace(url.path) }
@@ -268,6 +269,13 @@ struct ContentView: View {
         Task {
             do { selection = try await store.newSpace(folder: folder) }
             catch { self.error = "Couldn't start the space: \(error)" }
+        }
+    }
+
+    private func openRecent(_ space: RecentSpace) {
+        Task {
+            do { selection = try await store.reopen(space) }
+            catch { self.error = "Couldn't open the space: \(error)" }
         }
     }
 

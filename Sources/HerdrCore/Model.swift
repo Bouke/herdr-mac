@@ -67,6 +67,38 @@ public struct Space: Identifiable, Sendable, Equatable {
     public var tabs: [SpaceTab]
 }
 
+/// A space that closed (its last tab closed or moved away), as Herdr keeps them in `recent`:
+/// its name (empty: nobody named it) and folder, to open again there.
+public struct RecentSpace: Codable, Equatable, Hashable, Sendable {
+    public let name: String
+    public let folder: String
+    public init(name: String, folder: String) { self.name = name; self.folder = folder }
+
+    /// As a menu shows it: its name, else its folder's (`~` at home).
+    public var title: String {
+        if !name.isEmpty { return name }
+        if folder == NSHomeDirectory() { return "~" }
+        return (folder as NSString).lastPathComponent
+    }
+
+    static let defaultsKey = "HerdrMac Recent Spaces"
+
+    static func load() -> [RecentSpace] {
+        UserDefaults.standard.data(forKey: defaultsKey).flatMap { try? JSONDecoder().decode([RecentSpace].self, from: $0) } ?? []
+    }
+
+    static func save(_ list: [RecentSpace]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: defaultsKey)
+    }
+
+    /// The list with these spaces first (newest first), each once, at most `limit`.
+    public static func recording(_ closed: [RecentSpace], in list: [RecentSpace], limit: Int = 10) -> [RecentSpace] {
+        var out = closed
+        for r in list where !out.contains(r) { out.append(r) }
+        return Array(out.prefix(limit))
+    }
+}
+
 /// A tab this app started, not yet in Herdr's document.
 public struct PendingTab: Equatable, Sendable {
     public let space: String
@@ -175,7 +207,7 @@ public enum HerdrDocument {
     /// Herdr's adoption of a terminal labelled with a space and tab: beside the last pane of
     /// its tab (split right), else as a new last tab of its space, else as a new space in
     /// `folder`. Nil when the document already shows it.
-    public static func adding(terminal: String, tab: String, space: String, folder: String, in value: JSON) -> JSON? {
+    public static func adding(terminal: String, tab: String, space: String, folder: String, name: String = "", in value: JSON) -> JSON? {
         guard !terminals(in: value).contains(terminal) else { return nil }
         var spaces = value["spaces"].array ?? []
         let pane = newId("p")
@@ -190,7 +222,7 @@ public enum HerdrDocument {
             }
             spaces[si]["tabs"] = .array(tabs)
         } else {
-            spaces.append(["id": .string(space), "name": "", "folder": .string(folder), "tabs": [Self.tab(tab, pane: pane, terminal: terminal)]])
+            spaces.append(["id": .string(space), "name": .string(name), "folder": .string(folder), "tabs": [Self.tab(tab, pane: pane, terminal: terminal)]])
         }
         var out = value
         out["spaces"] = .array(spaces)

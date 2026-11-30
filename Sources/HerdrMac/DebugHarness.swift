@@ -171,6 +171,14 @@ enum DebugHarness {
             guard v.count == 3, let row = Int(v[2]), let dropTab else { finish("bad droptab: \(arg)"); return }
             dropTab(v[0], v[1], row)
             delay = 1
+        case "recent":
+            log.append("recent: " + (store?.recent.map { "\($0.title)=\($0.folder)" }.joined(separator: ", ") ?? "-"))
+            delay = 0
+        case "reopen":
+            // reopen <folder>: File → Open Recent's item for that folder.
+            guard let store, let space = store.recent.first(where: { $0.folder == arg }) else { finish("not recent: \(arg)"); return }
+            Task { _ = try? await store.reopen(space) }
+            delay = 1.5
         case "doc":
             log.append("doc: " + (store?.spaces.map { "\($0.id.prefix(8))[\($0.tabs.map { String($0.id.prefix(8)) }.joined(separator: ","))]" }.joined(separator: " ") ?? "-"))
             delay = 0

@@ -275,3 +275,10 @@ import Testing
     #expect(HerdrDocument.tabIndex(dropping: "a", atRow: 3, rows: rows) == 1, "its own rows don't count")
     #expect(HerdrDocument.tabIndex(dropping: "c", atRow: 1, rows: rows) == 1)
 }
+
+@Test func closedSpacesGoToOpenRecent() {
+    let a = RecentSpace(name: "", folder: "/r/app"), b = RecentSpace(name: "Work", folder: "/r/w")
+    #expect(RecentSpace.recording([a], in: [b, a]) == [a, b], "newest first, each once")
+    #expect(RecentSpace.recording([a], in: (0..<12).map { RecentSpace(name: "", folder: "/f\($0)") }).count == 10)
+    #expect(a.title == "app" && b.title == "Work" && RecentSpace(name: "", folder: NSHomeDirectory()).title == "~")
+}

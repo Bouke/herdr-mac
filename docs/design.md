@@ -83,6 +83,10 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 - Keys (a per-window key monitor, before the terminal and the menus): ctrl+tab / ⌘⇧] [ tab
   next/previous, ⌘1…9 tab N, ⌘⌥] [ space, ctrl+1…9 space N, ⌘] [ agent. File menu: New Tab
   ⌘T, New Space ⌘N (folder picker), Close Tab ⌘W (asks when a program still runs).
+- File → Open Recent: spaces that closed (their last tab closed or moved away, here or in
+  herdr-app), as Herdr keeps them in `recent`; one opens again as a new space in its folder,
+  with its name and a fresh shell. herdr-mac's own list (Herdr's is per screen, in its
+  `view.json`).
 - The window comes back where it was (its own saved frame: AppKit's restore picks a screen
   by size, the wrong one when two screens are the same size).
 - Light/dark follows the system unless herdr-app's `appearance` says otherwise.
@@ -126,8 +130,7 @@ JavaScriptCore, one context per placed copy:
 - A layout file with native containers (sidebar, content, inspector, toolbar, splits).
 - Native components for new mods (List, Label with SF Symbols, Badge, glass groups) next to
   the gpui-kit compatibility layer, so mods written for herdr-mac look native.
-- Closed spaces under File → Open Recent (Herdr keeps them in `recent`), and dropping a tab
-  below the last space to give it a space of its own.
+- Dropping a tab below the last space to give it a space of its own.
 - Keys: herdr-mac's own Mac defaults (⌘↩ full screen, ⌘T, ⌘W, ⌘1…9) for keys the person's
   `keys.json` doesn't bind; `keys.json` always wins (`"terminal"` gives a key back to the
   program), and its commands herdr-mac knows run, not only `send:`.

@@ -20,6 +20,8 @@ public final class HerdrStore {
     private var pendingTabs: [PendingTab] = []
     public private(set) var documentVersion: Int = 0
     @ObservationIgnored private var documentLoaded = false
+    /// Spaces that closed, newest first (File → Open Recent), kept between launches.
+    public private(set) var recent: [RecentSpace] = RecentSpace.load()
     @ObservationIgnored private var reconciling = false
     @ObservationIgnored private var reconcileAgain = false
 
@@ -115,7 +117,15 @@ public final class HerdrStore {
         let version = doc["version"].int ?? 0
         guard version >= documentVersion else { return }
         documentVersion = version
+        let before = documentSpaces
         documentSpaces = HerdrDocument.spaces(from: doc["value"])
+        // Spaces gone from the document closed (here or in herdr-app): to Open Recent.
+        if documentLoaded {
+            let open = Set(documentSpaces.map(\.id))
+            let closed = before.filter { !open.contains($0.id) && $0.machine == nil }
+                .compactMap { s in s.folder.map { RecentSpace(name: s.name, folder: $0) } }
+            if !closed.isEmpty { setRecent(RecentSpace.recording(closed, in: recent)) }
+        }
         // Herdr has written (or dropped) them: the document is the truth again.
         let known = Set(documentSpaces.flatMap { $0.tabs.map(\.id) })
         pendingTabs.removeAll { known.contains($0.tab.id) || terminals[$0.tab.terminals[0]]?.isLive == false }
@@ -180,7 +190,7 @@ public final class HerdrStore {
     /// Starts a shell in a new Herdr tab of `space` (a new space when nil), labelled as Herdr
     /// labels its terminals, and writes the tab into Herdr's document.
     /// `folder`: where the shell starts (default: where the space's last tab is).
-    public func newShell(in space: Space?, folder: String? = nil) async throws -> String {
+    public func newShell(in space: Space?, folder: String? = nil, name: String = "") async throws -> String {
         guard let client else { throw HcError("not connected") }
         let cwd = folder ?? space.flatMap { s in s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } ?? s.folder }
             ?? FileManager.default.homeDirectoryForCurrentUser.path
@@ -195,14 +205,29 @@ public final class HerdrStore {
                             "created_ms": .number(Date().timeIntervalSince1970 * 1000)])
         terminals = events.byAddress
         pendingTabs.append(PendingTab(space: spaceID, folder: cwd, tab: SpaceTab(id: tabID, name: "", index: 0, terminals: [address])))
-        try await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, in: $0) }
+        try await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, name: name, in: $0) }
         return address
     }
 
     /// Starts a shell in `folder` in a new space (Herdr's `space.new`), named as Herdr names
     /// it: after the folder or its repo.
-    public func newSpace(folder: String) async throws -> String {
-        try await newShell(in: nil, folder: folder)
+    public func newSpace(folder: String, name: String = "") async throws -> String {
+        try await newShell(in: nil, folder: folder, name: name)
+    }
+
+    /// Opens a closed space again, as Herdr does from its recent spaces: a new space in its
+    /// folder, with its name, and a fresh shell.
+    public func reopen(_ space: RecentSpace) async throws -> String {
+        let address = try await newSpace(folder: space.folder, name: space.name)
+        setRecent(recent.filter { $0 != space })
+        return address
+    }
+
+    public func clearRecent() { setRecent([]) }
+
+    private func setRecent(_ list: [RecentSpace]) {
+        recent = list
+        RecentSpace.save(list)
     }
 
     /// Closes a tab as Herdr's `tab.close` does: out of the document (its space too, when it

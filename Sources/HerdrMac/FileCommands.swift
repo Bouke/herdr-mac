@@ -1,4 +1,5 @@
 import AppKit
+import HerdrCore
 import SwiftUI
 
 /// The focused window's tab and space actions, for the File menu. Equal by window, as
@@ -8,6 +9,7 @@ struct WindowActions: Equatable {
     let newTab: @MainActor () -> Void
     let newSpace: @MainActor () -> Void
     let closeTab: @MainActor () -> Void
+    let openRecent: @MainActor (RecentSpace) -> Void
     static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window }
 }
 
@@ -15,10 +17,12 @@ extension FocusedValues {
     @Entry var windowActions: WindowActions?
 }
 
-/// File menu: New Tab ⌘T, New Space… ⌘N and Close Tab ⌘W, as in Herdr's keys.json.
+/// File menu: New Tab ⌘T, New Space… ⌘N and Close Tab ⌘W, as in Herdr's keys.json, and
+/// Open Recent with the spaces that closed (Herdr's `recent`).
 /// (⌘W reaches WindowKeys first, which closes the tab the same way; the item shows the key.)
 struct FileCommands: Commands {
     @FocusedValue(\.windowActions) private var actions
+    let store: HerdrStore
 
     var body: some Commands {
         CommandGroup(before: .newItem) {
@@ -28,6 +32,16 @@ struct FileCommands: Commands {
             Button("New Space…") { actions?.newSpace() }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(actions == nil)
+            Menu("Open Recent") {
+                ForEach(store.recent, id: \.self) { space in
+                    Button(space.title) { actions?.openRecent(space) }
+                        .help(space.folder)
+                }
+                Divider()
+                Button("Clear Menu") { store.clearRecent() }
+                    .disabled(store.recent.isEmpty)
+            }
+            .disabled(actions == nil)
             Button("Close Tab") { actions?.closeTab() }
                 .keyboardShortcut("w", modifiers: .command)
                 .disabled(actions == nil)

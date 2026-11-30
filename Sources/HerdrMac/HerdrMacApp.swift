@@ -37,7 +37,7 @@ struct HerdrMacApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Updater.shared.check(manual: true) }
             }
-            FileCommands()
+            FileCommands(store: store)
             NavigationCommands()
         }
     }

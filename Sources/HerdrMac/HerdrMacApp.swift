@@ -58,9 +58,6 @@ struct MainWindow: View {
             .task { look.start(); store.start() }
             .frame(minWidth: 640, minHeight: 360)
             .background(WindowPlace())
-            // A see-through window: the desktop, blurred, behind the glass sidebar
-            // and the (translucent) terminal.
-            .containerBackground(.ultraThinMaterial, for: .window)
             // Light or dark as the system is, unless Herdr's settings.json forces one.
             .preferredColorScheme(look.forcedScheme)
     }

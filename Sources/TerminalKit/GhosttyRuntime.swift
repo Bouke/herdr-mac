@@ -19,7 +19,6 @@ public final class GhosttyRuntime {
     window-padding-x = 10
     window-padding-y = 8
     window-padding-balance = true
-    background-opacity = 0.72
     confirm-close-surface = false
     quit-after-last-window-closed = false
     shell-integration = none

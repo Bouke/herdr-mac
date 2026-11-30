@@ -9,8 +9,10 @@ herdr-app), licensed under the Apache License, Version 2.0, adapted for Swift:
   moss, paper; src/settings.rs).
 
 This product includes work from Ghostty (https://github.com/ghostty-org/ghostty):
-libghostty, linked into the app, and Sources/TerminalKit/GhosttySurfaceView.swift, adapted
-from Ghostty's macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift. Ghostty's license:
+libghostty, linked into the app; Sources/TerminalKit/GhosttySurfaceView.swift, adapted
+from Ghostty's macos/Sources/Ghostty/Surface View/SurfaceView_AppKit.swift; and
+Sources/HerdrCore/UntrustedURL.swift and Sources/TerminalKit/UntrustedURLAlert.swift, from
+Ghostty's macos/Sources/Helpers. Ghostty's license:
 
 MIT License
 

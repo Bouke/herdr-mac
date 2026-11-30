@@ -60,6 +60,11 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 - `GhosttySurfaceView` (NSView + NSTextInputClient) is a reduced port of Ghostty's own
   `SurfaceView_AppKit.swift` (MIT): keyboard with IME, mouse, scroll, focus, size. While a
   program captures the mouse, ⌘ is passed as ⌘⇧ so ⌘-click still opens links.
+- Links: `TerminalLinks` takes Ghostty's open-URL action. A path is looked up from the
+  terminal's folder (herdr-core's cwd); a missing file beeps. Everything goes through
+  Ghostty's own untrusted-URL policy (`UntrustedURL`, MIT): web and mail open, other apps'
+  schemes ask first, apps, scripts and odd characters are blocked. OSC 8 links are always
+  that policy's, whatever their text says.
 - Ghostty's embedding API only runs a command in its own pty, so each surface runs
   `herdr-mac-attach <address>`, shipped in the app. It attaches over the framed protocol and
   shares the terminal with other windows: it attaches without taking the size (`resumed`)

@@ -350,3 +350,25 @@ import Testing
     #expect(ScreenQuestion.from(plain) == "Shall I push it?")
     #expect(ScreenQuestion.from("a\nb\nc\nd\ne\nf").split(separator: "\n").count == 4, "no question: the last lines")
 }
+
+@Test func linksFromTerminalOutputOpenOnlyWhatsSafe() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("links-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir.appendingPathComponent("Tool.app"), withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: dir.appendingPathComponent("notes.txt"))
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func decision(_ s: String) -> String {
+        switch UntrustedURL(s).decision { case .allow: "allow"; case .confirm: "confirm"; case .deny(let r): "deny \(r)" }
+    }
+    #expect(decision("https://herdr.dev/docs") == "allow")
+    #expect(decision("mailto:a@b.c") == "allow")
+    #expect(decision("vscode://file/x") == "confirm", "another app's scheme: ask first")
+    #expect(decision(dir.appendingPathComponent("notes.txt").absoluteString) == "allow")
+    #expect(decision(dir.appendingPathComponent("Tool.app").absoluteString) == "deny unsafeFile", "an app runs code")
+    #expect(decision(dir.appendingPathComponent("gone.txt").absoluteString) == "deny inaccessibleFile")
+    #expect(decision("https://example.com/\u{202E}gpj.exe") == "deny unsafeCharacters")
+    #expect(decision("Sources/x.swift") == "deny malformedURL", "a bare path isn't a URL")
+    // Paths as a terminal shows them.
+    #expect(UntrustedURL.fileURL("notes.txt:42:7", cwd: dir.path).path == dir.appendingPathComponent("notes.txt").path)
+    #expect(UntrustedURL.fileURL("../a/./b", cwd: "/r/s").path == "/r/a/b")
+    #expect(UntrustedURL.fileURL("~/x", cwd: "/r").path == NSHomeDirectory() + "/x")
+}

@@ -8,6 +8,8 @@ import HerdrCore
 public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient {
     nonisolated(unsafe) public private(set) var surface: ghostty_surface_t?
     public var onClose: (() -> Void)?
+    /// The terminal's folder now, for links to relative paths.
+    public var workingDirectory: (() -> String?)?
 
     private var markedText = NSMutableAttributedString()
     private var keyTextAccumulator: [String]?

@@ -158,8 +158,12 @@ public final class GhosttyRuntime {
             let u = action.action.open_url
             guard let ptr = u.url else { return false }
             let text = String(decoding: UnsafeRawBufferPointer(start: ptr, count: Int(u.len)), as: UTF8.self)
-            if let url = URL(string: text), url.scheme != nil { NSWorkspace.shared.open(url) }
-            else { NSWorkspace.shared.open(URL(fileURLWithPath: text)) }
+            let kind = u.kind
+            let view = target.tag == GHOSTTY_TARGET_SURFACE ? view(ghostty_surface_userdata(target.target.surface)) : nil
+            // Always handled: returning false would have the core open it unchecked.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { TerminalLinks.open(text, kind: kind, cwd: view?.workingDirectory?()) }
+            }
             return true
         case GHOSTTY_ACTION_MOUSE_VISIBILITY:
             // mouse-hide-while-typing: hidden until the mouse moves, as in Ghostty.

@@ -224,7 +224,7 @@ struct ContentView: View {
                     ZStack {
                         ForEach(kept(address), id: \.self) { kept in
                             TerminalView(address: kept, hcPath: hc, observe: Self.watchOnly(kept), active: kept == address,
-                                         keyboard: renaming == nil) {
+                                         keyboard: renaming == nil, cwd: { store.terminals[kept]?.cwd }) {
                                 detached.insert(kept)
                             }
                             .id("\(kept)#\(attachGeneration)")

@@ -14,11 +14,14 @@ public struct TerminalView: NSViewRepresentable {
     let active: Bool
     /// Whether the shown one takes the keyboard: not while the window types elsewhere (a name).
     let keyboard: Bool
+    /// Its folder now (herdr-core knows it), for ⌘-clicked relative paths.
+    let cwd: () -> String?
     let onDetach: () -> Void
 
     /// `observe`: watch only (`hc attach --observe`): never types into or resizes the terminal.
     public init(address: String, hcPath: String, observe: Bool = false, active: Bool = true, keyboard: Bool = true,
-                onDetach: @escaping () -> Void = {}) {
+                cwd: @escaping () -> String? = { nil }, onDetach: @escaping () -> Void = {}) {
+        self.cwd = cwd
         self.address = address
         self.hcPath = hcPath
         self.observe = observe
@@ -41,12 +44,14 @@ public struct TerminalView: NSViewRepresentable {
         }
         let view = GhosttySurfaceView(command: command)
         view.onClose = onDetach
+        view.workingDirectory = cwd
         view.setVisible(active)
         return view
     }
 
     public func updateNSView(_ view: GhosttySurfaceView, context: Context) {
         view.onClose = onDetach
+        view.workingDirectory = cwd
         view.setVisible(active)
         // Shown again: it gets the keyboard (and so, through the relay, the size).
         if active, keyboard, view.window?.firstResponder !== view {

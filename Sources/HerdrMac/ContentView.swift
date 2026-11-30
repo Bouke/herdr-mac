@@ -16,8 +16,6 @@ struct ContentView: View {
     @State private var windowID = UUID()
     @State private var closing: CloseRequest?
     @State private var pickingFolder = false
-    /// Terminals shown lately, most recent first: kept attached for quick switching.
-    @State private var recent: [String] = []
     @State private var confirmingUpdate = false
     @State private var showingUpdateMessage = false
     private let updater = Updater.shared
@@ -96,7 +94,6 @@ struct ContentView: View {
         .onChange(of: selectedTerminal?.needsSeen) { markSelectedSeen() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in markSelectedSeen() }
         .onChange(of: selection, initial: true) { _, address in
-            if let address { recent.removeAll { $0 == address }; recent.insert(address, at: 0); recent = Array(recent.prefix(8)) }
             markSelectedSeen()
             if let address { memory.note(address, in: store.navGroups) }
         }
@@ -186,13 +183,12 @@ struct ContentView: View {
                             .buttonStyle(.glassProminent)
                     }
                 } else {
-                    // The last few terminals stay attached, hidden: switching back shows them at
-                    // once, with no new process, connection or history to replay.
+                    // Every tab's terminals stay attached, hidden: switching shows them at once,
+                    // with no new process, connection or history to replay.
                     ZStack {
                         ForEach(kept(address), id: \.self) { kept in
                             TerminalView(address: kept, hcPath: hc, observe: Self.watchOnly(kept), active: kept == address) {
                                 detached.insert(kept)
-                                recent.removeAll { $0 == kept }
                             }
                             .id("\(kept)#\(attachGeneration)")
                             .opacity(kept == address ? 1 : 0)
@@ -260,10 +256,12 @@ struct ContentView: View {
             ?? store.liveTerminals.first?.address
     }
 
-    /// The shown terminal and up to seven shown before it that are still live and attached.
+    /// As Herdr: every tab's terminals stay attached (only the shown one draws), so switching
+    /// is instant and a program's images survive; plus the shown one, wherever it is.
     private func kept(_ shown: String) -> [String] {
-        let others = recent.filter { $0 != shown && store.terminals[$0]?.isLive == true && !detached.contains($0) }
-        return ([shown] + others.prefix(7)).sorted() // stable order: views keep their place in the stack
+        let inTabs = store.spaces.flatMap { $0.tabs.flatMap(\.terminals) }
+            .filter { store.terminals[$0]?.isLive == true && !detached.contains($0) }
+        return Set(inTabs + [shown]).sorted() // stable order: views keep their place in the stack
     }
 
     private func newSpace(_ folder: String) {

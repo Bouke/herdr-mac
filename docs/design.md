@@ -65,8 +65,9 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   light/dark change or a focus), asked from the surface on its own pty, so herdr-core answers
   a program's color queries with them and tells it of light/dark changes (Claude Code's auto
   theme). It has no detach key.
-- The window keeps the last eight terminals attached (hidden ones don't draw), so switching
-  back to one shows it at once.
+- As in Herdr, every tab's terminals stay attached (hidden ones don't draw, and AppKit treats
+  them as hidden, so drops reach the shown one): switching shows one at once, and a
+  program's images survive.
 
 ### App
 

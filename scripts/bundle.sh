@@ -23,13 +23,17 @@ xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-ic
   --minimum-deployment-target 26.0 --output-partial-info-plist "$(mktemp -t actool.XXXXXX)" >/dev/null
 # Licenses travel with the app (Ghostty's MIT notice must accompany libghostty).
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# Debug builds (test copies) are an app of their own: their own settings, notifications that
+# open them when clicked (not the installed release), their own permission prompts.
+ID=local.herdr-mac.prototype NAME="Herdr (Mac prototype)"
+[ "$CONFIG" = debug ] && ID=$ID.debug NAME="$NAME (debug)"
 cat > "$APP/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>HerdrMac</string>
-  <key>CFBundleDisplayName</key><string>Herdr (Mac prototype)</string>
-  <key>CFBundleIdentifier</key><string>local.herdr-mac.prototype</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
+  <key>CFBundleIdentifier</key><string>$ID</string>
   <key>CFBundleExecutable</key><string>HerdrMac</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>

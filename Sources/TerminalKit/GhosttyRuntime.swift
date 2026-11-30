@@ -161,6 +161,11 @@ public final class GhosttyRuntime {
             if let url = URL(string: text), url.scheme != nil { NSWorkspace.shared.open(url) }
             else { NSWorkspace.shared.open(URL(fileURLWithPath: text)) }
             return true
+        case GHOSTTY_ACTION_MOUSE_VISIBILITY:
+            // mouse-hide-while-typing: hidden until the mouse moves, as in Ghostty.
+            let hidden = action.action.mouse_visibility == GHOSTTY_MOUSE_HIDDEN
+            DispatchQueue.main.async { NSCursor.setHiddenUntilMouseMoves(hidden) }
+            return true
         case GHOSTTY_ACTION_RING_BELL:
             NSSound.beep()
             return true

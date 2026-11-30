@@ -55,6 +55,8 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
 
     /// Frees the surface (ends its pty program: `hc attach`, never the core terminal).
     public func close() {
+        keyObservers.forEach(NotificationCenter.default.removeObserver)
+        keyObservers = []
         if let schemeObserver { NotificationCenter.default.removeObserver(schemeObserver) }
         schemeObserver = nil
         guard let surface else { return }
@@ -88,18 +90,38 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     public override var isFlipped: Bool { false }
 
     public override func becomeFirstResponder() -> Bool {
-        if let surface { ghostty_surface_set_focus(surface, true) }
+        syncFocus(firstResponder: true)
         return true
     }
 
     public override func resignFirstResponder() -> Bool {
-        if let surface { ghostty_surface_set_focus(surface, false) }
+        syncFocus(firstResponder: false)
         return true
     }
+
+    /// Focused for libghostty only while it has the keyboard in the key window, as Ghostty's
+    /// own app does: another app or window in front stops the cursor blinking (and tells the
+    /// program, through focus reports, that the person looks elsewhere).
+    private func syncFocus(firstResponder: Bool? = nil) {
+        guard let surface else { return }
+        let responder = firstResponder ?? (window?.firstResponder === self)
+        ghostty_surface_set_focus(surface, responder && window?.isKeyWindow == true)
+    }
+
+    private var keyObservers: [NSObjectProtocol] = []
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateScale()
+        keyObservers.forEach(NotificationCenter.default.removeObserver)
+        keyObservers = []
+        guard let window else { return }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                // Becoming key races with the responder settling: look on the next turn.
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.syncFocus() } }
+            })
+        }
     }
 
     public override func setFrameSize(_ newSize: NSSize) {

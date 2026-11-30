@@ -55,7 +55,7 @@ struct MainWindow: View {
             .environment(look)
             .environment(mods)
             .environment(places)
-            .task { look.start(); store.start() }
+            .task { look.start(); store.start(); Alerts.shared.start(store: store, look: look) }
             .frame(minWidth: 640, minHeight: 360)
             .background(WindowPlace())
             // Light or dark as the system is, unless Herdr's settings.json forces one.

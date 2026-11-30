@@ -139,3 +139,18 @@ public enum HerdrDocument {
         prefix + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
 }
+
+/// Why an agent wants the person, by Herdr's rule (herdr-app's `model.rs`): needing you
+/// (blocked, error) always; finishing (busy, then not) only if the person wasn't looking.
+public enum Attention: Sendable {
+    case blocked, done
+
+    /// From a terminal's previous and new OSC 7501 word.
+    public static func of(prev: String?, new: String?, looking: Bool) -> Attention? {
+        let blocked = { (w: String?) in w == "blocked" || w == "error" }
+        let busy = { (w: String?) in w == "working" || blocked(w) }
+        if blocked(new) && !blocked(prev) { return .blocked }
+        if busy(prev), new != nil, !busy(new), !looking { return .done }
+        return nil
+    }
+}

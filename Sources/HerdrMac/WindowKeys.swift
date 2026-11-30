@@ -64,7 +64,7 @@ struct WindowKeys: NSViewRepresentable {
             monitor = nil
             swallowed.removeAll()
             // A later window may get this number: it mustn't inherit what this one showed.
-            if let published { DebugHarness.selections[published] = nil }
+            if let published { Shown.byWindow[published] = nil }
             published = nil
         }
 
@@ -73,9 +73,9 @@ struct WindowKeys: NSViewRepresentable {
         /// For the test harness: what this window shows.
         private func publish() {
             guard let window else { return }
-            if let published, published != window.windowNumber { DebugHarness.selections[published] = nil }
+            if let published, published != window.windowNumber { Shown.byWindow[published] = nil }
             published = window.windowNumber
-            DebugHarness.selections[window.windowNumber] = selection
+            Shown.byWindow[window.windowNumber] = selection
         }
 
         static func isCloseTab(_ event: NSEvent) -> Bool {

@@ -100,6 +100,10 @@ struct ContentView: View {
             markSelectedSeen()
             if let address { memory.note(address, in: store.navGroups) }
         }
+        // A clicked notification shows its terminal.
+        .onReceive(NotificationCenter.default.publisher(for: Alerts.showTerminal)) { note in
+            if let address = note.object as? String, store.terminals[address]?.isLive == true { selection = address }
+        }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTab: newShell,
                                                            newSpace: { pickingFolder = true }, closeTab: requestCloseTab))

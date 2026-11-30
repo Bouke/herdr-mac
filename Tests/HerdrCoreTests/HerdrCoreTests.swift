@@ -204,3 +204,13 @@ import Testing
     let spaces = HerdrDocument.merge([], pending: tabs)
     #expect(spaces.map(\.id) == ["sp1"] && spaces[0].tabs.count == 2)
 }
+
+@Test func attentionFollowsHerdrsRule() {
+    #expect(Attention.of(prev: "working", new: "blocked", looking: true) == .blocked, "needing you alerts even while looking")
+    #expect(Attention.of(prev: "blocked", new: "error", looking: false) == nil, "still needing you: once is enough")
+    #expect(Attention.of(prev: "working", new: "done", looking: false) == .done)
+    #expect(Attention.of(prev: "working", new: "done", looking: true) == nil, "finished in front of you: no alert")
+    #expect(Attention.of(prev: "blocked", new: "idle", looking: false) == .done)
+    #expect(Attention.of(prev: "idle", new: "done", looking: false) == nil, "not busy before")
+    #expect(Attention.of(prev: "working", new: nil, looking: false) == nil, "stopped reporting")
+}

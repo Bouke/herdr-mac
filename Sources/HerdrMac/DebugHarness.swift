@@ -21,9 +21,8 @@ import TerminalKit
 ///     activate                                        bring the app forward (takes focus!)
 ///     wait 300 | log label | shot name | where (the window's frame) | scheme light|dark
 enum DebugHarness {
-    /// What each window shows, by window number (WindowKeys publishes it).
-    @MainActor static var selections: [Int: String] = [:]
-    @MainActor static var selection: String? { window.flatMap { selections[$0.windowNumber] } }
+    /// What the harness's window shows.
+    @MainActor static var selection: String? { window.flatMap { Shown.byWindow[$0.windowNumber] } }
     /// Lines from inside the app (the key monitor...), shown by the `trace` script line.
     @MainActor static var traces: [String] = []
     @MainActor static func trace(_ line: String) { traces.append(line); if traces.count > 100 { traces.removeFirst() } }
@@ -297,7 +296,6 @@ enum DebugHarness {
 /// Release builds: no test hooks (signals, key injection, snapshots). A debug build has them
 /// (`scripts/bundle.sh debug`).
 enum DebugHarness {
-    @MainActor static var selections: [Int: String] = [:]
     @MainActor static var navigate: ((Navigation) -> Void)?
     static func install() {}
     static func trace(_ line: String) {}

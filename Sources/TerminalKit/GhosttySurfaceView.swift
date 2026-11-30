@@ -205,15 +205,44 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, event)
     }
     public override func mouseUp(with event: NSEvent) { button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, event) }
-    public override func rightMouseDown(with event: NSEvent) { button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) }
-    public override func rightMouseUp(with event: NSEvent) { button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) }
+    /// A program that takes the mouse gets the right-click; otherwise it opens the menu.
+    public override func rightMouseDown(with event: NSEvent) {
+        if !button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseDown(with: event) }
+    }
+    public override func rightMouseUp(with event: NSEvent) {
+        if !button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_RIGHT, event) { super.rightMouseUp(with: event) }
+    }
     public override func otherMouseDown(with event: NSEvent) { button(GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_MIDDLE, event) }
     public override func otherMouseUp(with event: NSEvent) { button(GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_MIDDLE, event) }
 
-    private func button(_ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e, _ event: NSEvent) {
-        guard let surface else { return }
+    /// Whether the terminal took it (a program that captures the mouse).
+    @discardableResult
+    private func button(_ state: ghostty_input_mouse_state_e, _ button: ghostty_input_mouse_button_e, _ event: NSEvent) -> Bool {
+        guard let surface else { return false }
         mouseMoved(with: event)
-        _ = ghostty_surface_mouse_button(surface, state, button, mouseMods(event.modifierFlags))
+        return ghostty_surface_mouse_button(surface, state, button, mouseMods(event.modifierFlags))
+    }
+
+    // MARK: Menu and drops (as Ghostty's own app, without its splits and tabs)
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        guard event.type == .rightMouseDown, let surface else { return nil }
+        let menu = NSMenu()
+        if ghostty_surface_has_selection(surface) {
+            menu.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: "").target = self
+        }
+        menu.addItem(withTitle: "Paste", action: #selector(paste(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Select All", action: #selector(selectAll(_:)), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @objc public func copy(_ sender: Any?) { perform("copy_to_clipboard") }
+    @objc public func paste(_ sender: Any?) { perform("paste_from_clipboard") }
+    @objc public override func selectAll(_ sender: Any?) { perform("select_all") }
+
+    private func perform(_ action: String) {
+        guard let surface else { return }
+        _ = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
     }
 
     public override func mouseMoved(with event: NSEvent) {

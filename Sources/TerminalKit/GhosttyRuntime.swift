@@ -81,7 +81,11 @@ public final class GhosttyRuntime {
         ghostty_app_set_color_scheme(app, dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
         if let old = self.config { ghostty_config_free(old) }
         self.config = config
+        NotificationCenter.default.post(name: Self.colorSchemeChanged, object: nil)
     }
+
+    /// Posted after `apply` (light/dark may have changed): each surface sets its own scheme.
+    public static let colorSchemeChanged = Notification.Name("GhosttyRuntime.colorSchemeChanged")
 
     private init() {
         if ghostty_init(UInt(CommandLine.argc), CommandLine.unsafeArgv) != GHOSTTY_SUCCESS {

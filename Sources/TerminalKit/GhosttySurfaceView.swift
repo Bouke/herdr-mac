@@ -36,12 +36,27 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
             }
         }
         updateTrackingAreas()
+        setColorScheme(dark: GhosttyRuntime.shared.dark)
+        schemeObserver = NotificationCenter.default.addObserver(forName: GhosttyRuntime.colorSchemeChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setColorScheme(dark: GhosttyRuntime.shared.dark) }
+        }
+    }
+
+    private var schemeObserver: NSObjectProtocol?
+
+    /// Light or dark, per surface as Ghostty's own app does: only this tells a program that
+    /// asked (mode 2031); the app-wide scheme only reloads the config.
+    private func setColorScheme(dark: Bool) {
+        guard let surface else { return }
+        ghostty_surface_set_color_scheme(surface, dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     /// Frees the surface (ends its pty program: `hc attach`, never the core terminal).
     public func close() {
+        if let schemeObserver { NotificationCenter.default.removeObserver(schemeObserver) }
+        schemeObserver = nil
         guard let surface else { return }
         self.surface = nil
         ghostty_surface_free(surface)

@@ -176,10 +176,18 @@ while true {
     }
     // Replies to our display queries: herdr-core hears them as FACTS, the program never does.
     // A light/dark change asks for the (new) colors.
+    var roundDone = false
     for report in DisplayReport.extract(from: &data) {
-        if case .scheme = report { write(DisplayReport.query) } else { facts.apply(report) }
+        // The cell size answers the last of our queries: the round is complete.
+        if case .cell = report { roundDone = true }
+        if case .scheme = report {
+            // The report can come before the new colors are in: ask now and once more shortly.
+            write(DisplayReport.query)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { write(DisplayReport.query) }
+        } else { facts.apply(report) }
     }
-    if facts != told, let json = facts.json {
+    // Told once per round, not per reply (half a round would tell the old background first).
+    if roundDone, facts != told, let json = facts.json {
         told = facts
         send(.facts, json.data())
     }

@@ -19,7 +19,7 @@ import TerminalKit
 ///     nav tabNext | nav tab:2 | nav space:1           run a switching command as the Go menu does
 ///     menu                                            log the Go menu's items
 ///     activate                                        bring the app forward (takes focus!)
-///     wait 300 | log label | shot name | where (the window's frame)
+///     wait 300 | log label | shot name | where (the window's frame) | scheme light|dark
 enum DebugHarness {
     /// What each window shows, by window number (WindowKeys publishes it).
     @MainActor static var selections: [Int: String] = [:]
@@ -135,6 +135,11 @@ enum DebugHarness {
             delay = 0
         case "menu": log.append("menu: \(goMenu())"); delay = 0
         case "quit": NSApp.terminate(nil); delay = 0
+        case "scheme":
+            // scheme light|dark: as if the Mac changed appearance, for the terminals only.
+            let runtime = GhosttyRuntime.shared
+            runtime.apply(settings: runtime.settings, keys: runtime.keys, dark: arg == "dark")
+            log.append("scheme \(arg)"); delay = 0
         case "where": log.append("where: \(window.map { "\($0.frame)" } ?? "no window")"); delay = 0
         case "frame":
             // frame x y w h: move the window as a person would (autosave sees it).

@@ -166,6 +166,13 @@ enum DebugHarness {
                 log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f  %@", i, r.minX, top - r.maxY, r.width, r.height, i < labels.count ? labels[i] : "?"))
             }
             delay = 0
+        case "visible":
+            // Whether the selected sidebar row is in view.
+            func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+            guard let table = window?.contentView.map(tables)?.first else { finish("no sidebar"); return }
+            let row = table.selectedRow
+            log.append("visible: row \(row) \(row >= 0 && table.visibleRect.contains(table.rect(ofRow: row)) ? "in view" : "OUT OF VIEW") list height \(Int(table.enclosingScrollView?.frame.height ?? 0))")
+            delay = 0
         case "droptab":
             // droptab <tab> <space> <row>: what dropping a dragged tab between rows does.
             let v = arg.split(separator: " ").map(String.init)

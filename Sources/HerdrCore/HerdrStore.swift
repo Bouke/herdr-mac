@@ -19,7 +19,8 @@ public final class HerdrStore {
     private var documentSpaces: [Space] = []
     private var pendingTabs: [PendingTab] = []
     public private(set) var documentVersion: Int = 0
-    @ObservationIgnored private var documentLoaded = false
+    /// Herdr's document has been read (since connecting): spaces and tabs are in their order.
+    public private(set) var documentLoaded = false
     /// Spaces that closed, newest first (File → Open Recent), kept between launches.
     public private(set) var recent: [RecentSpace] = RecentSpace.load()
     @ObservationIgnored private var reconciling = false

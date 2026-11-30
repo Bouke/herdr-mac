@@ -250,10 +250,26 @@ private struct ListRefusesFocus: NSViewRepresentable {
                 guard let a = ancestor else { return }
                 if let table = Self.table(in: a) {
                     table.refusesFirstResponder = true
+                    keepSelectionVisible(table)
                     if window?.firstResponder === table { window?.makeFirstResponder(nil) }
                     return
                 }
                 ancestor = a.superview
+            }
+        }
+
+        private var resized: NSObjectProtocol?
+
+        /// The list got shorter or taller (a sidebar mod appeared under it, the window was
+        /// resized): the selected row stays in view, scrolled only as far as needed.
+        private func keepSelectionVisible(_ table: NSTableView) {
+            guard resized == nil, let scroll = table.enclosingScrollView else { return }
+            scroll.postsFrameChangedNotifications = true
+            resized = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scroll, queue: .main) { [weak table] _ in
+                MainActor.assumeIsolated {
+                    guard let table, table.selectedRow >= 0 else { return }
+                    table.scrollRowToVisible(table.selectedRow)
+                }
             }
         }
 

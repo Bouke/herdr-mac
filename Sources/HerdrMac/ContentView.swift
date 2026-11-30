@@ -87,6 +87,7 @@ struct ContentView: View {
             Button("OK") { error = nil }
         } message: { Text($0) }
         .onChange(of: store.spaces) { selectFirstIfNeeded() }
+        .onChange(of: store.documentLoaded) { selectFirstIfNeeded() }
         // The shown terminal ended (ctrl+D, exit, killed): on, as ⌘W does.
         .onChange(of: store.terminals) { selectFirstIfNeeded() }
         // Looking at a finished agent marks it seen, as in Herdr: on selecting it, when it
@@ -94,6 +95,7 @@ struct ContentView: View {
         .onChange(of: selectedTerminal?.needsSeen) { markSelectedSeen() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in markSelectedSeen() }
         .onChange(of: selection, initial: true) { _, address in
+            if let address { UserDefaults.standard.set(address, forKey: Self.shownKey) }
             markSelectedSeen()
             if let address { memory.note(address, in: store.navGroups) }
         }
@@ -233,6 +235,11 @@ struct ContentView: View {
         return [t.agentApp ?? t.program, cwd].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    /// The terminal shown last, to show again after a restart. A test copy (with the
+    /// harness's HERDR_MAC_ONLY_TYPE_IN) keeps its own, so it never moves the person's.
+    static let shownKey = ProcessInfo.processInfo.environment["HERDR_MAC_ONLY_TYPE_IN"] == nil
+        ? "HerdrMac Shown Terminal" : "HerdrMac Shown Terminal (test)"
+
     private func selectFirstIfNeeded() {
         #if DEBUG
         // `--select <address>` on launch picks a terminal (for testing).
@@ -250,9 +257,15 @@ struct ContentView: View {
         // Gone (it ended, or it was closed elsewhere): back to the terminal shown before it,
         // as ⌘W does; else the first one.
         let gone = selection
-        // Starting up: terminals come before Herdr's document; pick once its tabs are known.
-        if gone == nil && store.spaces.isEmpty { return }
+        // Starting up: terminals come before Herdr's document; pick once it's read, or the
+        // list reorders under the selection and keeps its place, not its row.
+        if gone == nil && !store.documentLoaded { return }
         if let gone { detached.remove(gone) }
+        // Launching: the terminal shown when the app quit, as Herdr keeps it in view.json.
+        if gone == nil, let last = UserDefaults.standard.string(forKey: Self.shownKey), store.terminals[last]?.isLive == true {
+            selection = last
+            return
+        }
         selection = memory.previous(excluding: Set([gone].compactMap { $0 })) { store.terminals[$0]?.isLive == true }
             ?? store.spaces.first?.tabs.first?.terminals.first { store.terminals[$0]?.isLive == true }
             ?? store.liveTerminals.first?.address

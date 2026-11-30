@@ -131,9 +131,10 @@ enum DebugHarness {
                   let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil, characters: chars,
                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { finish("bad key: \(arg)"); return }
-            let nav = WindowKeys.MonitorView.navigation(for: e).map { "\($0)" } ?? "-"
+            let combo = WindowKeys.MonitorView.combo(e)
+            let action = WindowKeys.MonitorView.keyMap.action(for: combo).map { "\($0)" } ?? "-"
             let binding = (window.firstResponder as? GhosttySurfaceView)?.isBinding(e) ?? false
-            log.append("pke \(arg): switch=\(nav) terminal-binding=\(binding)")
+            log.append("pke \(arg): \(combo) → \(action) terminal-binding=\(binding)")
             delay = 0
         case "menu": log.append("menu: \(goMenu())"); delay = 0
         case "quit": NSApp.terminate(nil); delay = 0

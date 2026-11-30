@@ -14,42 +14,38 @@ extension FocusedValues {
     @Entry var navigate: Navigate?
 }
 
-/// Herdr's switching keys (see herdr-app's keys.json), as a native Go menu.
+/// Herdr's switching commands as a native Go menu, with the keys keys.json gives them.
 struct NavigationCommands: Commands {
     @FocusedValue(\.navigate) private var navigate
+    let look: Look
 
     var body: some Commands {
+        let keys = KeyMap(look.keys)
         CommandMenu("Go") {
             Section {
-                item("Next Tab", .tabNext, KeyEquivalent("]"), [.command, .shift])
-                item("Previous Tab", .tabPrev, KeyEquivalent("["), [.command, .shift])
-                item("Next Tab", .tabNext, .tab, .control)
-                item("Previous Tab", .tabPrev, .tab, [.control, .shift])
+                item("Next Tab", .tabNext, "tab.next", keys)
+                item("Previous Tab", .tabPrev, "tab.prev", keys)
             }
             Section {
-                item("Next Space", .spaceNext, KeyEquivalent("]"), [.command, .option])
-                item("Previous Space", .spacePrev, KeyEquivalent("["), [.command, .option])
+                item("Next Space", .spaceNext, "space.next", keys)
+                item("Previous Space", .spacePrev, "space.prev", keys)
             }
             Section {
-                item("Next Agent", .agentNext, KeyEquivalent("]"), .command)
-                item("Previous Agent", .agentPrev, KeyEquivalent("["), .command)
+                item("Next Agent", .agentNext, "agent.next", keys)
+                item("Previous Agent", .agentPrev, "agent.prev", keys)
             }
             Menu("Tab") {
-                ForEach(1...9, id: \.self) { n in
-                    item("Tab \(n)", .tabSelect(n), KeyEquivalent(Character("\(n)")), .command)
-                }
+                ForEach(1...9, id: \.self) { n in item("Tab \(n)", .tabSelect(n), "tab.select", keys, "\(n)") }
             }
             Menu("Space") {
-                ForEach(1...9, id: \.self) { n in
-                    item("Space \(n)", .spaceSelect(n), KeyEquivalent(Character("\(n)")), .control)
-                }
+                ForEach(1...9, id: \.self) { n in item("Space \(n)", .spaceSelect(n), "space.select", keys, "\(n)") }
             }
         }
     }
 
-    private func item(_ title: String, _ nav: Navigation, _ key: KeyEquivalent, _ modifiers: EventModifiers) -> some View {
+    private func item(_ title: String, _ nav: Navigation, _ command: String, _ keys: KeyMap, _ arg: String? = nil) -> some View {
         Button(title) { navigate?.run(nav) }
-            .keyboardShortcut(key, modifiers: modifiers)
+            .menuKey(command, arg, in: keys)
             .disabled(navigate == nil)
     }
 }

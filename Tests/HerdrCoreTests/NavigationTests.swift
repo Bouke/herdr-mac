@@ -68,7 +68,8 @@ private func go(_ nav: Navigation, _ from: String?, agents: Set<String> = [], me
 }
 
 @Test func herdrSwitchingKeysByLayoutCharacter() {
-    let k = { (key: String, m: NavigationKeys.Modifiers) in NavigationKeys.navigation(key: key, modifiers: m) }
+    let map = KeyMap()
+    let k = { (key: String, m: KeyCombo.Modifiers) in map.action(for: KeyCombo(pressed: m, key))?.navigation }
     #expect(k("\t", [.control]) == .tabNext)
     #expect(k("\t", [.control, .shift]) == .tabPrev)
     #expect(k("]", [.command, .shift]) == .tabNext)
@@ -81,7 +82,7 @@ private func go(_ nav: Navigation, _ from: String?, agents: Set<String> = [], me
     #expect(k("9", [.command]) == .tabSelect(9))
     #expect(k("2", [.control]) == .spaceSelect(2))
     // Not ours: the terminal's ⌘+ (German layout's key there), ⌘C, ⌘0, ⌘⇧1, ⌥1, tab alone.
-    #expect(k("+", [.command]) == nil)
+    #expect(map.action(for: KeyCombo(pressed: [.command], "+")) == nil)
     #expect(k("c", [.command]) == nil)
     #expect(k("0", [.command]) == nil)
     #expect(k("1", [.command, .shift]) == nil)

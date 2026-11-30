@@ -23,14 +23,16 @@ extension FocusedValues {
 struct FileCommands: Commands {
     @FocusedValue(\.windowActions) private var actions
     let store: HerdrStore
+    let look: Look
 
     var body: some Commands {
+        let keys = KeyMap(look.keys)
         CommandGroup(before: .newItem) {
             Button("New Tab") { actions?.newTab() }
-                .keyboardShortcut("t", modifiers: .command)
+                .menuKey("tab.new", in: keys)
                 .disabled(actions == nil)
             Button("New Space…") { actions?.newSpace() }
-                .keyboardShortcut("n", modifiers: .command)
+                .menuKey("space.new", in: keys)
                 .disabled(actions == nil)
             Menu("Open Recent") {
                 ForEach(store.recent, id: \.self) { space in
@@ -43,7 +45,7 @@ struct FileCommands: Commands {
             }
             .disabled(actions == nil)
             Button("Close Tab") { actions?.closeTab() }
-                .keyboardShortcut("w", modifiers: .command)
+                .menuKey("tab.close", in: keys)
                 .disabled(actions == nil)
             Divider()
         }

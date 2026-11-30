@@ -103,32 +103,3 @@ public enum Navigator {
         return nil
     }
 }
-
-/// Herdr's switching keys (herdr-app keys.json), matched as Herdr matches them: by the
-/// character the current keyboard layout gives the key without modifiers ("]" on US, so
-/// ⌘⇧] works whether the event spells it "]" or "}"; on a layout where that key is "+",
-/// ⌘+ stays the terminal's). Tab is matched as `"\t"`.
-public enum NavigationKeys {
-    public struct Modifiers: OptionSet, Sendable {
-        public let rawValue: Int
-        public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let command = Modifiers(rawValue: 1), control = Modifiers(rawValue: 2)
-        public static let option = Modifiers(rawValue: 4), shift = Modifiers(rawValue: 8)
-    }
-
-    static let table: [(String, Modifiers, Navigation)] = [
-        ("\t", [.control], .tabNext), ("\t", [.control, .shift], .tabPrev),
-        ("]", [.command, .shift], .tabNext), ("[", [.command, .shift], .tabPrev),
-        ("]", [.command, .option], .spaceNext), ("[", [.command, .option], .spacePrev),
-        ("]", [.command], .agentNext), ("[", [.command], .agentPrev),
-    ]
-
-    /// `key`: the layout's character for the key with no modifiers.
-    public static func navigation(key: String, modifiers m: Modifiers) -> Navigation? {
-        if let hit = table.first(where: { $0.0 == key && $0.1 == m }) { return hit.2 }
-        guard key.count == 1, let n = Int(key), (1...9).contains(n) else { return nil }
-        if m == [.command] { return .tabSelect(n) }
-        if m == [.control] { return .spaceSelect(n) }
-        return nil
-    }
-}

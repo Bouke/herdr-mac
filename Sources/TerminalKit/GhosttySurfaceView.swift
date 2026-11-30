@@ -409,16 +409,31 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     /// `terminal.paste` does the same; iTerm too.
     private func pasteImageAsControlV(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-              event.charactersIgnoringModifiers?.lowercased() == "v" else { return false }
+              event.charactersIgnoringModifiers?.lowercased() == "v", Self.clipboardIsImageOnly else { return false }
+        return sendControlV(event)
+    }
+
+    static var clipboardIsImageOnly: Bool {
         let board = NSPasteboard.general
-        guard board.string(forType: .string) == nil,
-              !board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]),
-              board.canReadObject(forClasses: [NSImage.self]) else { return false }
+        return board.string(forType: .string) == nil
+            && !board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            && board.canReadObject(forClasses: [NSImage.self])
+    }
+
+    /// Herdr's `terminal.paste`: the clipboard's text, or with only an image on it, ctrl+V
+    /// for the program to read the image itself.
+    public func pasteClipboard(_ event: NSEvent) {
+        if !(Self.clipboardIsImageOnly && sendControlV(event)) { paste(nil) }
+    }
+
+    /// Herdr's `terminal.paste_image`: ctrl+V to the program, which reads the clipboard.
+    @discardableResult
+    public func sendControlV(_ event: NSEvent) -> Bool {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let key = NSEvent.keyEvent(with: type, location: event.locationInWindow, modifierFlags: .control,
                                              timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
                                              characters: "\u{16}", charactersIgnoringModifiers: "v",
-                                             isARepeat: false, keyCode: event.keyCode) else { return false }
+                                             isARepeat: false, keyCode: 9 /* V */) else { return false }
             type == .keyDown ? keyDown(with: key) : keyUp(with: key)
         }
         return true

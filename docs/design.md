@@ -80,9 +80,14 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   no tab holds under "Other terminals"; mods placed in the sidebar sit under the list. A row
   drags its tab (all of a split tab's rows) between rows, within its space or to another;
   the tab's terminals get the new space's `herdr.space` label too.
-- Keys (a per-window key monitor, before the terminal and the menus): ctrl+tab / ⌘⇧] [ tab
-  next/previous, ⌘1…9 tab N, ⌘⌥] [ space, ctrl+1…9 space N, ⌘] [ agent. File menu: New Tab
-  ⌘T, New Space ⌘N (folder picker), Close Tab ⌘W (asks when a program still runs).
+- Keys (`KeyMap`, a per-window key monitor before the terminal and the menus): the
+  person's `keys.json` (`global`, then `terminal`, which wins), then herdr-mac's own defaults
+  for keys it doesn't name (Herdr's keys, and ⌘↩ full screen as in iTerm), then the key goes
+  on to the menus and the terminal. `"terminal"` gives a key to the program, `send:` types
+  text (a Ghostty keybinding). A command herdr-mac can't carry out (a Herdr mod, splits)
+  falls back to the default for that key, so ⌘W closes a tab where `keys.json` opens a mod
+  for it. Keys match by the layout's character for the key, as in Herdr. The File and Go
+  menus show the key each command has now.
 - File → Open Recent: spaces that closed (their last tab closed or moved away, here or in
   herdr-app), as Herdr keeps them in `recent`; one opens again as a new space in its folder,
   with its name and a fresh shell. herdr-mac's own list (Herdr's is per screen, in its
@@ -131,6 +136,3 @@ JavaScriptCore, one context per placed copy:
 - Native components for new mods (List, Label with SF Symbols, Badge, glass groups) next to
   the gpui-kit compatibility layer, so mods written for herdr-mac look native.
 - Dropping a tab below the last space to give it a space of its own.
-- Keys: herdr-mac's own Mac defaults (⌘↩ full screen, ⌘T, ⌘W, ⌘1…9) for keys the person's
-  `keys.json` doesn't bind; `keys.json` always wins (`"terminal"` gives a key back to the
-  program), and its commands herdr-mac knows run, not only `send:`.

@@ -282,3 +282,23 @@ import Testing
     #expect(RecentSpace.recording([a], in: (0..<12).map { RecentSpace(name: "", folder: "/f\($0)") }).count == 10)
     #expect(a.title == "app" && b.title == "Work" && RecentSpace(name: "", folder: NSHomeDirectory()).title == "~")
 }
+
+@Test func keysFollowKeysJsonThenHerdrMacsDefaults() throws {
+    let keys = HerdrKeys(try JSON.parse(Data("""
+    {"global": {"cmd-w": "mod.open:safe-close", "cmd-t": "terminal", "ctrl-shift-]": "tab.next", "cmd-}": "space.next",
+                "cmd-k": {"command": "tab.select", "args": {"index": 4}}},
+     "terminal": {"ctrl-shift-]": "send:x"}}
+    """.utf8)))
+    let map = KeyMap(keys)
+    #expect(map.action(for: KeyCombo([.command], "w")) == .command("tab.close", nil), "a Herdr mod it can't run: herdr-mac's own")
+    #expect(map.action(for: KeyCombo([.command], "t")) == .terminal, "keys.json gives ⌘T to the program")
+    #expect(map.action(for: KeyCombo([.control, .shift], "]")) == .send("x"), "terminal wins over global")
+    #expect(map.action(for: KeyCombo([.command, .shift], "]")) == .command("space.next", nil), "cmd-} is cmd-shift-]")
+    #expect(map.action(for: KeyCombo([.command], "enter")) == .command("fullscreen.toggle", nil), "a default keys.json doesn't name")
+    #expect(map.action(for: KeyCombo([.command], "k"))?.navigation == .tabSelect(4))
+    #expect(map.action(for: KeyCombo([.command], "x")) == nil)
+    #expect(map.combo(for: .command("tab.new", nil)) == nil, "⌘T is the program's now: no key opens a tab")
+    #expect(map.combo(for: .command("space.next", nil))?.description == "cmd-shift-]")
+    #expect(KeyCombo("cmd--") == KeyCombo([.command], "-") && KeyCombo("cmd-+") == KeyCombo([.command, .shift], "="))
+    #expect(KeyCombo("fn-f")?.modifiers == [.function] && KeyCombo("cmd-return")?.key == "enter")
+}

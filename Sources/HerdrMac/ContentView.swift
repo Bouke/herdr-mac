@@ -111,7 +111,8 @@ struct ContentView: View {
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
         .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store }
-        .background(WindowKeys(selection: selection, navigate: navigate, closeTab: requestCloseTab))
+        .background(WindowKeys(selection: selection, navigate: navigate, closeTab: requestCloseTab,
+                               newTab: newShell, newSpace: { pickingFolder = true }))
         .alert("Close this tab?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                presenting: closing) { request in
             Button("Close Tab", role: .destructive) { close(request) }.keyboardShortcut(.defaultAction)

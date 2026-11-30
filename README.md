@@ -27,11 +27,12 @@ open build/HerdrMac.app
   Drag a tab in the sidebar to reorder it or move it to another space. herdr-app needn't
   run: herdr-mac keeps Herdr's spaces and tabs itself.
 - ctrl+tab / ⌘⇧] ⌘⇧[ next/previous tab, ⌘1…9 tab N, ⌘⌥] ⌘⌥[ next/previous space,
-  ctrl+1…9 space N, ⌘] ⌘[ next/previous agent. Closing or ending a tab goes back to the
-  one you came from.
+  ctrl+1…9 space N, ⌘] ⌘[ next/previous agent, ⌘↩ or ⌃⌘F full screen. Closing or ending
+  a tab goes back to the one you came from. Your `keys.json` overrides any of them
+  (`"cmd-t": "terminal"` gives ⌘T to the program).
 - Looks and fonts come from herdr-app's `~/.config/herdr-app/settings.json` (font, size,
-  weights, ligatures, line height, theme for light and dark, …) and its `keys.json` `send:`
-  bindings, live; then your Ghostty config for anything else about the terminal.
+  weights, ligatures, line height, theme for light and dark, …) and its `keys.json`, live;
+  then your Ghostty config for anything else about the terminal.
 - Your Herdr mods run too: in the sidebar or the panel on the right (⌘⌥I), placed as in your
   Herdr layout. `~/.config/herdr-app/herdr-mac.json` can change that:
 

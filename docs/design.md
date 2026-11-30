@@ -78,8 +78,19 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 
 - Sidebar: spaces as sections, each tab's terminals as rows (idle ones lighter), terminals
   no tab holds under "Other terminals"; mods placed in the sidebar sit under the list. A row
-  drags its tab (all of a split tab's rows) between rows, within its space or to another;
-  the tab's terminals get the new space's `herdr.space` label too.
+  drags its tab (all of a split tab's rows) between rows, within its space or to another, or
+  onto a "New Space" zone under the last space (there only while a row is dragged); the
+  tab's terminals get the new space's `herdr.space` label too. Spaces fold as Mail's groups
+  (kept per space). Renaming happens in place (Herdr's `name` for a space or tab, a pane's
+  `title` for a session); a space header has a new-tab button on hover; context menus have
+  Move To, Close Tab and Close Space (asks, then Open Recent keeps it). The window opens on
+  the terminal shown last, once Herdr's document is read.
+- SwiftUI's `List` doesn't offer all of that, so `Sidebar.swift` reaches into the
+  `NSTableView` behind it (not documented; a macOS update may break it): it refuses the
+  keyboard (no accent flash on click), hover tracks the header's row view (as the chevron),
+  a drag from it is noticed for the drop zone, and the selected row is kept in view when
+  the list resizes. An own `NSOutlineView` sidebar, as Mail's and the Finder's, would do
+  these with documented API.
 - Keys (`KeyMap`, a per-window key monitor before the terminal and the menus): the
   person's `keys.json` (`global`, then `terminal`, which wins), then herdr-mac's own defaults
   for keys it doesn't name (Herdr's keys, and ⌘↩ full screen as in iTerm), then the key goes
@@ -131,8 +142,8 @@ JavaScriptCore, one context per placed copy:
 ## Direction
 
 - Commands as the single mutation path, with herdr-app's names (`tab.new`,
-  `space.select:2`), and all of `keys.json` honoured, not only `send:`.
+  `space.select:2`), so `keys.json` can reach all of them.
 - A layout file with native containers (sidebar, content, inspector, toolbar, splits).
 - Native components for new mods (List, Label with SF Symbols, Badge, glass groups) next to
   the gpui-kit compatibility layer, so mods written for herdr-mac look native.
-- Dropping a tab below the last space to give it a space of its own.
+- The sidebar as an own `NSOutlineView` (see Sidebar), not SwiftUI's `List`.

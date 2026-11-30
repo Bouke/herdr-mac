@@ -33,7 +33,12 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   Kinds: DATA 0, CREDIT 1, CLOSE 2, RESIZE 3, FOCUS 4, FACTS 5, AUTOMATIC_INPUT 6.
 - `HerdrStore` subscribes to events (a channel with credit, topped up per received byte),
   applies them as herdr-app does (`TerminalEvents`), and reads the `herdr-app` core document
-  for Space → Tab → terminals. A terminal carrying Herdr's `herdr.space`/`herdr.tab` labels
+  for Space → Tab → terminals. It writes that document too, as herdr-app does (`doc.get`,
+  change, `doc.set` with the version read; a `conflict` means someone else wrote: read and
+  change again), so nothing needs herdr-app running: new tabs and spaces, closing a tab,
+  moving one, and reconciling with the core (panes whose program exited or was killed close,
+  and their tab and space when emptied; live terminals labelled with a Herdr space no tab
+  shows are adopted there). A running herdr-app takes the newer document. A terminal carrying Herdr's `herdr.space`/`herdr.tab` labels
   that no tab of the document holds shows in that tab anyway, as Herdr shows it, so tabs keep
   their space while herdr-app isn't running to adopt them. A `size` event is kept but not
   announced (it fires on every step of a window resize). Tabs started here show at once, before Herdr writes them into
@@ -116,5 +121,8 @@ JavaScriptCore, one context per placed copy:
 - A layout file with native containers (sidebar, content, inspector, toolbar, splits).
 - Native components for new mods (List, Label with SF Symbols, Badge, glass groups) next to
   the gpui-kit compatibility layer, so mods written for herdr-mac look native.
-- Coexistence: structural edits from herdr-mac (rename, move tabs) must write herdr-app's
-  core document with its version check, as herdr-app does.
+- Closed spaces under File → Open Recent (Herdr keeps them in `recent`), and dropping a tab
+  below the last space to give it a space of its own.
+- Keys: herdr-mac's own Mac defaults (⌘↩ full screen, ⌘T, ⌘W, ⌘1…9) for keys the person's
+  `keys.json` doesn't bind; `keys.json` always wins (`"terminal"` gives a key back to the
+  program), and its commands herdr-mac knows run, not only `send:`.

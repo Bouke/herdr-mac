@@ -3,7 +3,18 @@ import HerdrCore
 
 // Prints what the app would show: the core, Herdr's spaces and tabs, loose terminals,
 // then follows live changes for a few seconds. `herdr-mac-probe [seconds]`.
+// `herdr-mac-probe move <tab> <space> [index]` moves a tab as the sidebar would.
 let seconds = CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 3
+
+@MainActor func move(_ args: [String]) async {
+    let store = HerdrStore()
+    store.start()
+    for _ in 0..<50 where store.spaces.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+    do {
+        try await store.moveTab(args[0], to: args[1], at: args.count > 2 ? Int(args[2]) : nil)
+        print("moved")
+    } catch { print("failed: \(error)") }
+}
 
 @MainActor func run() async {
     let store = HerdrStore()
@@ -29,4 +40,5 @@ let seconds = CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 3
     }
 }
 
-await run()
+let args = Array(CommandLine.arguments.dropFirst())
+if args.first == "move", args.count >= 3 { await move(Array(args.dropFirst())) } else { await run() }

@@ -9,9 +9,9 @@ public final class HerdrStore {
 
     public private(set) var connection: Connection = .connecting
     public private(set) var terminals: [String: CoreTerminal] = [:]
-    /// Herdr's spaces and tabs: its document, plus tabs this app started that Herdr hasn't
-    /// written into the document yet (so a new tab shows at once, not after Herdr's round trip),
-    /// plus labelled terminals no tab holds (Herdr not running to adopt them).
+    /// Herdr's spaces and tabs: its document, plus tabs this app started that aren't in the
+    /// document yet (shown at once, not after the round trip), plus labelled terminals no tab
+    /// holds until they're adopted.
     public var spaces: [Space] {
         let placed = Set(documentSpaces.flatMap { $0.tabs.flatMap(\.terminals) })
         return HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed))
@@ -19,6 +19,9 @@ public final class HerdrStore {
     private var documentSpaces: [Space] = []
     private var pendingTabs: [PendingTab] = []
     public private(set) var documentVersion: Int = 0
+    @ObservationIgnored private var documentLoaded = false
+    @ObservationIgnored private var reconciling = false
+    @ObservationIgnored private var reconcileAgain = false
 
     @ObservationIgnored public private(set) var client: HcClient?
     @ObservationIgnored private var events = TerminalEvents()
@@ -73,6 +76,7 @@ public final class HerdrStore {
         self.client = client
         events = TerminalEvents()
         documentVersion = 0
+        documentLoaded = false
         client.onLost { [weak self] in self?.onMain(client) { $0.fail("lost the connection to herdr-core") } }
         do {
             let sub = try await client.call("events.subscribe", [:])
@@ -96,7 +100,7 @@ public final class HerdrStore {
         case .data(let bytes):
             client.credit(channel: channel, bytes: bytes.count)
             let pushed = events.push(bytes)
-            if pushed.terminals { terminals = events.byAddress }
+            if pushed.terminals { terminals = events.byAddress; reconcile() }
             if pushed.docs { Task { await reloadDocument(from: client) } }
         case .closed, .lost:
             fail("the event stream ended")
@@ -115,6 +119,7 @@ public final class HerdrStore {
         // Herdr has written (or dropped) them: the document is the truth again.
         let known = Set(documentSpaces.flatMap { $0.tabs.map(\.id) })
         pendingTabs.removeAll { known.contains($0.tab.id) || terminals[$0.tab.terminals[0]]?.isLive == false }
+        if !documentLoaded { documentLoaded = true; reconcile() }
     }
 
     // MARK: Reading
@@ -172,8 +177,8 @@ public final class HerdrStore {
 
     // MARK: Acting
 
-    /// Starts a shell in a new Herdr tab of `space` (a new space when nil). herdr-app adopts
-    /// a terminal labelled with ids it doesn't know as a new tab, so it shows up there too.
+    /// Starts a shell in a new Herdr tab of `space` (a new space when nil), labelled as Herdr
+    /// labels its terminals, and writes the tab into Herdr's document.
     /// `folder`: where the shell starts (default: where the space's last tab is).
     public func newShell(in space: Space?, folder: String? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
@@ -190,48 +195,108 @@ public final class HerdrStore {
                             "created_ms": .number(Date().timeIntervalSince1970 * 1000)])
         terminals = events.byAddress
         pendingTabs.append(PendingTab(space: spaceID, folder: cwd, tab: SpaceTab(id: tabID, name: "", index: 0, terminals: [address])))
+        try await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, in: $0) }
         return address
     }
 
-    /// Starts a shell in `folder` in a new space (Herdr's `space.new`): a terminal with a
-    /// space id Herdr doesn't know yet, which herdr-app adopts as a new space named after
-    /// the folder or its repo.
+    /// Starts a shell in `folder` in a new space (Herdr's `space.new`), named as Herdr names
+    /// it: after the folder or its repo.
     public func newSpace(folder: String) async throws -> String {
         try await newShell(in: nil, folder: folder)
     }
 
-    /// Closes a tab the way Herdr does (`tab.close`, which ends its terminals and updates
-    /// Herdr's document); a terminal no tab holds, or a tab while Herdr isn't running, is
-    /// ended through herdr-core, and Herdr drops its pane when it sees the program exit.
+    /// Closes a tab as Herdr's `tab.close` does: out of the document (its space too, when it
+    /// was the last), and its terminals ended. A terminal no tab holds is only ended.
     public func closeTab(id tabID: String?, terminals addresses: [String]) async throws {
-        if let tabID, !isPendingTab(tabID), let herdr = Self.locateHerdrApp(),
-           (try? await Self.run(herdr, ["do", "tab.close", "--id", tabID, "--confirmed", "true"])) == 0 {
-            return
-        }
         guard let client else { throw HcError("not connected") }
+        if let tabID {
+            pendingTabs.removeAll { $0.tab.id == tabID }
+            try await editDocument { HerdrDocument.removing(tab: tabID, in: $0) }
+        }
         for address in addresses { _ = try await client.call("terminal.kill", ["terminal": .string(address)]) }
     }
 
-    private func isPendingTab(_ id: String) -> Bool { pendingTabs.contains { $0.tab.id == id } }
-
-    /// herdr-app's command line, where it installs itself.
-    static func locateHerdrApp() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ["\(home)/.local/bin/herdr-app", "/opt/homebrew/bin/herdr-app", "/usr/local/bin/herdr-app"]
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// Moves a tab, within its space or to another. Its terminals get the new space's
+    /// `herdr.space` label too, so they'd stay there should the document ever lose them.
+    public func moveTab(_ id: String, to space: String, at index: Int?) async throws {
+        guard let client else { throw HcError("not connected") }
+        var moved: JSON?
+        try await editDocument { value in
+            moved = HerdrDocument.moving(tab: id, to: space, at: index, in: value)
+            return moved
+        }
+        let addresses = moved.map { HerdrDocument.spaces(from: $0).flatMap(\.tabs).first { $0.id == id }?.terminals ?? [] } ?? []
+        for t in addresses {
+            _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
+        }
     }
 
-    /// Runs a program off the main thread and returns its exit code.
-    static func run(_ path: String, _ args: [String]) async throws -> Int32 {
-        try await withCheckedThrowingContinuation { cont in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: path)
-            p.arguments = args
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
-            do { try p.run() } catch { cont.resume(throwing: error) }
+    // MARK: Herdr's document
+
+    /// Changes Herdr's document as herdr-app does, so herdr-mac never needs herdr-app running:
+    /// read it, change it, write it with the version read. When someone else (herdr-app,
+    /// another window) wrote in between, the core refuses (`conflict`) and it starts over
+    /// from their version; a running herdr-app takes the new one. `change` returns nil when
+    /// there's nothing to do (someone got there first).
+    func editDocument(_ change: (JSON) -> JSON?) async throws {
+        guard let client else { throw HcError("not connected") }
+        for _ in 0..<5 {
+            let doc = try await client.call("doc.get", ["name": .string(HerdrDocument.name)])
+            guard let version = doc["version"].int else { throw HcError("Herdr's document has no version") }
+            let current = doc["value"].isNull ? JSON.object(["spaces": .array([])]) : doc["value"]
+            guard let changed = change(current), changed != current else { return }
+            do {
+                _ = try await client.call("doc.set", ["name": .string(HerdrDocument.name), "version": .number(Double(version)), "value": changed])
+            } catch let error as HcError where error.kind == "conflict" {
+                continue
+            }
+            await reloadDocument(from: client)
+            return
         }
+        throw HcError("Herdr's document kept changing; try again")
+    }
+
+    /// Keeps the document true to the core, as herdr-app's `reconcile` does: panes whose
+    /// program exited or was killed (or whose terminal is gone) close, and live terminals
+    /// labelled with a Herdr space that no tab shows are adopted there. A lost terminal
+    /// (the core restarted) keeps its pane: the core brings it back.
+    func reconcile() {
+        guard documentLoaded, let client else { return }
+        guard !reconciling else { reconcileAgain = true; return }
+        reconciling = true
+        Task {
+            defer {
+                reconciling = false
+                if reconcileAgain { reconcileAgain = false; reconcile() }
+            }
+            let shown = Set(documentSpaces.flatMap { $0.tabs.flatMap(\.terminals) })
+            var ended: Set<String> = []
+            for address in shown where !address.contains("/") && terminals[address]?.isLive != true && !isPending(address) {
+                if let t = terminals[address] {
+                    if ["exited", "killed"].contains(t.raw["reason"].string ?? "") { ended.insert(address) }
+                } else if let error = await lookupError(address, client), error.kind == "not_found" {
+                    ended.insert(address)
+                }
+            }
+            if !ended.isEmpty {
+                try? await editDocument { HerdrDocument.removing(terminals: ended, in: $0) }
+            }
+            for t in liveTerminals where !shown.contains(t.address) && !t.address.contains("/") {
+                guard let space = t.label("herdr.space"), !space.isEmpty else { continue }
+                let tab = t.label("herdr.tab").flatMap { $0.isEmpty ? nil : $0 } ?? HerdrDocument.newId("tb")
+                if t.raw["keep"].bool != true {
+                    _ = try? await client.call("terminal.keep", ["terminal": .string(t.address), "keep": true])
+                }
+                let folder = t.raw["foreground"]["cwd"].string ?? t.cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
+                try? await editDocument { HerdrDocument.adding(terminal: t.address, tab: tab, space: space, folder: folder, in: $0) }
+            }
+        }
+    }
+
+    private func lookupError(_ address: String, _ client: HcClient) async -> HcError? {
+        do { _ = try await client.call("terminal.get", ["terminal": .string(address)]); return nil }
+        catch let error as HcError { return error }
+        catch { return nil }
     }
 
     /// Whether `address` was just started here and Herdr hasn't placed it yet.

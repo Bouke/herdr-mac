@@ -214,3 +214,56 @@ import Testing
     #expect(Attention.of(prev: "idle", new: "done", looking: false) == nil, "not busy before")
     #expect(Attention.of(prev: "working", new: nil, looking: false) == nil, "stopped reporting")
 }
+
+@Test func movingATabChangesOnlyWhereItIs() throws {
+    let doc = try JSON.parse(Data("""
+    {"spaces": [
+      {"id": "sp1", "name": "", "folder": "/a", "tabs": [
+        {"id": "tb1", "name": "", "root": {"id": "tb1", "type": "row", "children": [{"id": "p1", "type": "block", "content": {"terminal": "t1"}}]}},
+        {"id": "tb2", "name": "x", "root": {"id": "tb2", "type": "row", "children": []}}]},
+      {"id": "sp2", "name": "b", "folder": "/b", "tabs": [
+        {"id": "tb3", "name": "", "root": {"id": "tb3", "type": "row", "children": []}}]}]}
+    """.utf8))
+    let toFront = try #require(HerdrDocument.moving(tab: "tb1", to: "sp2", at: 0, in: doc))
+    #expect(HerdrDocument.spaces(from: toFront).map { $0.tabs.map(\.id) } == [["tb2"], ["tb1", "tb3"]])
+    #expect(toFront["spaces"].array?[1]["tabs"].array?[0] == doc["spaces"].array?[0]["tabs"].array?[0], "the tab moves whole")
+    let reordered = try #require(HerdrDocument.moving(tab: "tb1", to: "sp1", at: nil, in: doc))
+    #expect(HerdrDocument.spaces(from: reordered).map { $0.tabs.map(\.id) } == [["tb2", "tb1"], ["tb3"]])
+    let emptied = try #require(HerdrDocument.moving(tab: "tb3", to: "sp1", at: 1, in: doc))
+    #expect(HerdrDocument.spaces(from: emptied).map { $0.tabs.map(\.id) } == [["tb1", "tb3", "tb2"]], "a space without tabs closes")
+    #expect(HerdrDocument.moving(tab: "tb9", to: "sp1", at: nil, in: doc) == nil)
+    #expect(HerdrDocument.moving(tab: "tb1", to: "sp9", at: nil, in: doc) == nil)
+}
+
+@Test func adoptingAndClosingFollowHerdr() throws {
+    let doc = try JSON.parse(Data("""
+    {"spaces": [
+      {"id": "sp1", "name": "", "folder": "/a", "extra": 1, "tabs": [
+        {"id": "tb1", "name": "", "root": {"id": "tb1", "type": "row", "children": [{"id": "p1", "type": "block", "content": {"terminal": "t1"}}]}},
+        {"id": "tb2", "name": "", "root": {"id": "tb2", "type": "row", "children": [
+          {"id": "p2", "type": "block", "size": {"weight": 0.5}, "content": {"terminal": "t2"}},
+          {"id": "c1", "type": "column", "size": {"weight": 0.5}, "children": [
+            {"id": "p3", "type": "block", "content": {"terminal": "t3"}}, {"id": "p4", "type": "block", "content": {"terminal": "t4"}}]}]}}]}]}
+    """.utf8))
+    // Adopted: beside its tab's last pane, as a new tab, or as a new space.
+    let beside = try #require(HerdrDocument.adding(terminal: "t9", tab: "tb1", space: "sp1", folder: "/x", in: doc))
+    #expect(HerdrDocument.spaces(from: beside)[0].tabs[0].terminals == ["t1", "t9"])
+    #expect(beside["spaces"].array?[0]["tabs"].array?[0]["root"]["children"].array?[1]["size"]["weight"] == .number(0.5))
+    let newTab = try #require(HerdrDocument.adding(terminal: "t9", tab: "tbN", space: "sp1", folder: "/x", in: doc))
+    #expect(HerdrDocument.spaces(from: newTab)[0].tabs.map(\.id) == ["tb1", "tb2", "tbN"])
+    let newSpace = try #require(HerdrDocument.adding(terminal: "t9", tab: "tbN", space: "spN", folder: "/x", in: doc))
+    #expect(HerdrDocument.spaces(from: newSpace).map(\.id) == ["sp1", "spN"] && newSpace["spaces"].array?[1]["folder"] == "/x")
+    #expect(HerdrDocument.adding(terminal: "t3", tab: "tb1", space: "sp1", folder: "/x", in: doc) == nil, "already shown")
+    // Ended: the column left with one pane gives way to it; its share goes to the neighbor before it.
+    let one = try #require(HerdrDocument.removing(terminals: ["t3"], in: doc))
+    let children = one["spaces"].array?[0]["tabs"].array?[1]["root"]["children"].array ?? []
+    #expect(children.map { $0["id"] } == ["p2", "p4"] && children[1]["size"]["weight"] == .number(0.5))
+    #expect(one["spaces"].array?[0]["extra"] == .number(1), "fields herdr-mac doesn't know are kept")
+    let tabGone = try #require(HerdrDocument.removing(terminals: ["t1"], in: doc))
+    #expect(HerdrDocument.spaces(from: tabGone)[0].tabs.map(\.id) == ["tb2"])
+    let spaceGone = try #require(HerdrDocument.removing(terminals: ["t1", "t2", "t3", "t4"], in: doc))
+    #expect(HerdrDocument.spaces(from: spaceGone).isEmpty)
+    #expect(HerdrDocument.removing(terminals: ["t8"], in: doc) == nil)
+    #expect(HerdrDocument.spaces(from: try #require(HerdrDocument.removing(tab: "tb1", in: doc)))[0].tabs.map(\.id) == ["tb2"])
+}
+

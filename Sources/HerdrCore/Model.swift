@@ -134,6 +134,184 @@ public enum HerdrDocument {
         return tabs
     }
 
+    /// The document with a tab moved to `space`, at `index` among that space's tabs after the
+    /// move (nil: last). A space its last tab left is dropped, as Herdr closes a space with
+    /// its last tab. Everything else is kept as it was. Nil when the tab or space isn't there.
+    public static func moving(tab id: String, to space: String, at index: Int?, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array,
+              let from = spaces.firstIndex(where: { ($0["tabs"].array ?? []).contains { $0["id"].string == id } }),
+              spaces.contains(where: { $0["id"].string == space }) else { return nil }
+        var tabs = spaces[from]["tabs"].array ?? []
+        let tab = tabs.remove(at: tabs.firstIndex { $0["id"].string == id }!)
+        spaces[from]["tabs"] = .array(tabs)
+        let to = spaces.firstIndex { $0["id"].string == space }!
+        var target = spaces[to]["tabs"].array ?? []
+        target.insert(tab, at: min(max(index ?? target.count, 0), target.count))
+        spaces[to]["tabs"] = .array(target)
+        if tabs.isEmpty, from != to { spaces.remove(at: from) }
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    // MARK: Changing it, as herdr-app's model does (src/model.rs, src/layout.rs)
+
+    /// A tab holding one terminal, in Herdr's shape: a row (with the tab's id) around its block.
+    static func tab(_ id: String, pane: String, terminal: String) -> JSON {
+        ["id": .string(id), "name": "", "root": ["id": .string(id), "type": "row", "children": [block(pane, terminal)]]]
+    }
+
+    static func block(_ id: String, _ terminal: String) -> JSON {
+        ["id": .string(id), "type": "block", "content": ["terminal": .string(terminal)]]
+    }
+
+    /// Every terminal the document shows.
+    public static func terminals(in value: JSON) -> Set<String> {
+        var out: [String] = []
+        for s in value["spaces"].array ?? [] { for t in s["tabs"].array ?? [] { collect(t["root"], into: &out) } }
+        return Set(out)
+    }
+
+    /// Herdr's adoption of a terminal labelled with a space and tab: beside the last pane of
+    /// its tab (split right), else as a new last tab of its space, else as a new space in
+    /// `folder`. Nil when the document already shows it.
+    public static func adding(terminal: String, tab: String, space: String, folder: String, in value: JSON) -> JSON? {
+        guard !terminals(in: value).contains(terminal) else { return nil }
+        var spaces = value["spaces"].array ?? []
+        let pane = newId("p")
+        if let si = spaces.firstIndex(where: { $0["id"].string == space }) {
+            var tabs = spaces[si]["tabs"].array ?? []
+            if let ti = tabs.firstIndex(where: { $0["id"].string == tab }), var root = Optional(tabs[ti]["root"]),
+               let last = lastBlock(root) {
+                split(&root, after: last, with: block(pane, terminal))
+                tabs[ti]["root"] = root
+            } else {
+                tabs.append(Self.tab(tab, pane: pane, terminal: terminal))
+            }
+            spaces[si]["tabs"] = .array(tabs)
+        } else {
+            spaces.append(["id": .string(space), "name": "", "folder": .string(folder), "tabs": [Self.tab(tab, pane: pane, terminal: terminal)]])
+        }
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    /// Closes a tab; its space closes with its last tab. Nil when it isn't there.
+    public static func removing(tab id: String, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array,
+              let si = spaces.firstIndex(where: { ($0["tabs"].array ?? []).contains { $0["id"].string == id } }) else { return nil }
+        let tabs = (spaces[si]["tabs"].array ?? []).filter { $0["id"].string != id }
+        if tabs.isEmpty { spaces.remove(at: si) } else { spaces[si]["tabs"] = .array(tabs) }
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    /// Drops the panes of terminals that ended, as herdr-app does when a program exits: the
+    /// pane's share goes to the neighbor before it, an emptied row or column goes, one left
+    /// with a single child gives way to it, a tab without panes closes, and a space without
+    /// tabs. Nil when none of them is shown.
+    public static func removing(terminals gone: Set<String>, in value: JSON) -> JSON? {
+        guard !terminals(in: value).isDisjoint(with: gone), let spaces = value["spaces"].array else { return nil }
+        let kept: [JSON] = spaces.compactMap { space in
+            let tabs: [JSON] = (space["tabs"].array ?? []).compactMap { tab in
+                var root = tab["root"]
+                removeBlocks(&root, gone)
+                collapse(&root)
+                guard hasPane(root) else { return nil }
+                var t = tab
+                t["root"] = root
+                return t
+            }
+            guard !tabs.isEmpty else { return nil }
+            var s = space
+            s["tabs"] = .array(tabs)
+            return s
+        }
+        var out = value
+        out["spaces"] = .array(kept)
+        return out
+    }
+
+    private static func lastBlock(_ node: JSON) -> String? {
+        if node["type"].string == "block" { return node["id"].string }
+        return (node["children"].array ?? []).reversed().lazy.compactMap(lastBlock).first
+    }
+
+    private static func hasPane(_ node: JSON) -> Bool {
+        node["type"].string == "block" || (node["children"].array ?? []).contains(where: hasPane)
+    }
+
+    /// A share as a weight (none is 1); nil for a fixed size in px.
+    private static func weight(_ size: JSON) -> Double? {
+        if size.isNull { return 1 }
+        return size["weight"].double
+    }
+
+    /// Puts `new` after `target` in a row: in its parent when that's a row (each taking half
+    /// of the target's share), else a new row in the target's place.
+    private static func split(_ node: inout JSON, after target: String, with new: JSON) {
+        guard var c = node["children"].array else { return }
+        if let i = c.firstIndex(where: { $0["id"].string == target }) {
+            if node["type"].string == "row" {
+                let share = weight(c[i]["size"]) ?? 1
+                var new = new
+                if c[i]["size"]["px"].isNull { c[i]["size"] = ["weight": .number(share / 2)] }
+                new["size"] = ["weight": .number(share / 2)]
+                c.insert(new, at: i + 1)
+            } else {
+                var old = c[i]
+                let size = old["size"]
+                old["size"] = .null
+                var row: JSON = ["id": .string(newId("s")), "type": "row", "children": [old, new]]
+                if !size.isNull { row["size"] = size }
+                c[i] = row
+            }
+        } else {
+            for i in c.indices { split(&c[i], after: target, with: new) }
+        }
+        node["children"] = .array(c)
+    }
+
+    private static func removeBlocks(_ node: inout JSON, _ gone: Set<String>) {
+        guard var c = node["children"].array else { return }
+        var i = 0
+        while i < c.count {
+            guard let t = c[i]["content"]["terminal"].string, gone.contains(t) else {
+                removeBlocks(&c[i], gone)
+                i += 1
+                continue
+            }
+            let removed = c.remove(at: i)
+            // Its share goes back to the neighbor it was split from (the one before it, else the next).
+            if ["row", "column"].contains(node["type"].string ?? ""), let w = weight(removed["size"]),
+               c.indices.contains(max(i - 1, 0)), let n = weight(c[max(i - 1, 0)]["size"]) {
+                c[max(i - 1, 0)]["size"] = ["weight": .number(n + w)]
+            }
+            if node["type"].string == "stack", node["active"].string == removed["id"].string {
+                node["active"] = (c.indices.contains(i) ? c[i] : c.last)?["id"] ?? .null
+            }
+        }
+        node["children"] = .array(c)
+    }
+
+    private static func collapse(_ node: inout JSON) {
+        guard var c = node["children"].array else { return }
+        for i in c.indices { collapse(&c[i]) }
+        if node["type"].string != "stack" {
+            let container = { (n: JSON) in ["row", "column"].contains(n["type"].string ?? "") }
+            c.removeAll { container($0) && ($0["children"].array ?? []).isEmpty }
+            for i in c.indices where container(c[i]) && c[i]["children"].array?.count == 1 {
+                var only = c[i]["children"].array![0]
+                only["size"] = c[i]["size"]
+                if only["size"].isNull, case .object(var o) = only { o.removeValue(forKey: "size"); only = .object(o) }
+                c[i] = only
+            }
+        }
+        node["children"] = .array(c)
+    }
+
     /// New ids in Herdr's shape (`sp…` / `tb…` + 32 hex), so herdr-app adopts them.
     public static func newId(_ prefix: String) -> String {
         prefix + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()

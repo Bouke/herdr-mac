@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import HerdrCore
 import TerminalKit
 
@@ -166,6 +167,16 @@ enum DebugHarness {
                 log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f  %@", i, r.minX, top - r.maxY, r.width, r.height, i < labels.count ? labels[i] : "?"))
             }
             delay = 0
+        case "notifications":
+            // What's in Notification Center from this app: id, title, subtitle, body.
+            UNUserNotificationCenter.current().getDeliveredNotifications { list in
+                let lines = list.map { n in
+                    let c = n.request.content
+                    return "\(n.request.identifier) [\(c.threadIdentifier)] \(c.title) / \(c.subtitle) / \(c.body.replacingOccurrences(of: "\n", with: " | ")) sound=\(c.sound != nil)"
+                }
+                DispatchQueue.main.async { MainActor.assumeIsolated { log.append("notifications: " + (lines.isEmpty ? "none" : lines.joined(separator: " ;; "))) } }
+            }
+            delay = 0.5
         case "visible":
             // Whether the selected sidebar row is in view.
             func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }

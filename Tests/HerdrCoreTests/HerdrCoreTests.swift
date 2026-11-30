@@ -331,3 +331,22 @@ import Testing
     #expect(HerdrDocument.spaces(from: try #require(HerdrDocument.removing(space: "sp1", in: doc))).map(\.id) == ["sp2"])
     #expect(HerdrDocument.removing(space: "sp9", in: doc) == nil)
 }
+
+@Test func aWaitingAgentsQuestionFromItsScreen() {
+    let claude = """
+    ⏺ I can fix it two ways.
+    ╭──────────────────────────────────────╮
+    │ Do you want to make this edit to Model.swift? │
+    │ ❯ 1. Yes                               │
+    │   2. Yes, allow all edits this session │
+    │   3. No, and tell Claude what to do    │
+    │   4. Type something.                   │
+    ╰──────────────────────────────────────╯
+     Enter to select · ↑/↓ to navigate · Esc to cancel
+    ~/Developer/app  opus · 12% context
+    """
+    #expect(ScreenQuestion.from(claude) == "Do you want to make this edit to Model.swift?\n1. Yes\n2. Yes, allow all edits this session\n3. No, and tell Claude what to do")
+    let plain = "building...\ndone\nShall I push it?\n> "
+    #expect(ScreenQuestion.from(plain) == "Shall I push it?")
+    #expect(ScreenQuestion.from("a\nb\nc\nd\ne\nf").split(separator: "\n").count == 4, "no question: the last lines")
+}

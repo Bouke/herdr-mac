@@ -106,6 +106,13 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 - The window comes back where it was (its own saved frame: AppKit's restore picks a screen
   by size, the wrong one when two screens are the same size).
 - Light/dark follows the system unless herdr-app's `appearance` says otherwise.
+- Notifications (`Alerts`): an agent that needs the person, or finishes while they don't look
+  at it, posts a macOS notification: the space as title, the session as subtitle, what it
+  asks (read from its screen, `ScreenQuestion`) or "Finished". One per agent (its address is
+  the identifier), grouped by space (thread), a system sound for "needs you" only (System
+  Settings decides), and taken away once it's old news (working again, looked at, marked
+  seen in Herdr, ended), so persistent notifications and grouping off stay tidy. Clicked,
+  it shows the terminal. Quiet while herdr-app runs, which alerts for the same agents.
 - Updates: `scripts/publish.sh` puts the zip and a `version.json` (build, size, SHA-256,
   notes) in a synced folder named `herdr-mac`; the app finds it under
   `~/Library/CloudStorage/OneDrive-*`, offers newer builds in the toolbar, checks the zip and

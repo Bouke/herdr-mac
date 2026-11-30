@@ -146,6 +146,8 @@ struct WindowKeys: NSViewRepresentable {
             if let published, published != window.windowNumber { Shown.byWindow[published] = nil }
             published = window.windowNumber
             Shown.byWindow[window.windowNumber] = selection
+            // Looking at an agent: its notification is old news.
+            Alerts.shared.tidy()
         }
 
     }

@@ -13,10 +13,16 @@ enum Shown {
     }
 }
 
-/// As herdr-app does: when an agent needs the person (blocked), or finishes while they
-/// aren't looking at it (done), a macOS notification that shows the terminal when clicked,
-/// and Herdr's sound when settings.json has `sounds` on. Quiet while herdr-app runs: it
-/// alerts for the same agents.
+/// When an agent needs the person (blocked) or finishes while they aren't looking at it
+/// (done), a macOS notification: its space as the title, the session below, what it asks
+/// (from its screen) or that it finished. Clicked, it shows the terminal. As a Mac app does:
+/// - one per agent, newer news replacing older (its identifier is the terminal's address);
+/// - taken away once it's old news: the agent works again, was looked at (here, with the app
+///   in front, or marked seen in Herdr), or ended. With persistent notifications or grouping
+///   off, only what still waits stays;
+/// - a sound for "needs you" only, the system's, so System Settings → Notifications decides;
+/// - grouped by space (thread), for when grouping is on.
+/// Quiet while herdr-app runs: it alerts for the same agents.
 @MainActor
 final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
@@ -25,17 +31,22 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     /// Each terminal's last status word (OSC 7501: working, blocked, error, done, idle).
     private var last: [String: String] = [:]
+    /// Terminals with a notification up.
+    private var up: Set<String> = []
     private var baseline = false
     private var store: HerdrStore?
-    private var look: Look?
+    private var activation: NSObjectProtocol?
 
     func start(store: HerdrStore, look: Look) {
         guard self.store == nil else { return }
         self.store = store
-        self.look = look
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        // Coming to the app with an agent shown: that one has been looked at.
+        activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Alerts.shared.tidy() }
+        }
         observe()
     }
 
@@ -61,49 +72,61 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                   let kind = Attention.of(prev: prev, new: word, looking: Shown.isLookedAt(t.address)) else { continue }
             alert(t, kind)
         }
-        // A terminal that ended takes its notification along: there's nothing left to show.
-        let alive = Set(live.map(\.address)), gone = last.keys.filter { !alive.contains($0) }
-        if !gone.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: gone) }
-        last = last.filter { alive.contains($0.key) }
+        last = last.filter { address, _ in live.contains { $0.address == address } }
+        tidy()
+    }
+
+    /// Takes away what's old news: a terminal that ended, an agent that works again or whose
+    /// "done" was seen, and the one the person is looking at now. Also when another window
+    /// shows another terminal (WindowKeys calls it).
+    func tidy() {
+        guard let store, !up.isEmpty else { return }
+        let stale = up.filter { address in
+            guard let t = store.terminals[address], t.isLive else { return true }
+            let waiting = t.agentState == .blocked || t.raw["status"]["state"].string == "error" || t.shownState == .done
+            return !waiting || Shown.isLookedAt(address)
+        }
+        guard !stale.isEmpty else { return }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: Array(stale))
+        up.subtract(stale)
     }
 
     private var herdrAppRuns: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: "dev.herdr.app").isEmpty }
 
-    /// A sound always (when sounds are on); the notification unless the person looks at it.
     private func alert(_ t: CoreTerminal, _ kind: Attention) {
-        guard !herdrAppRuns, let store else { return }
-        playSound(kind)
-        guard !Shown.isLookedAt(t.address) else { return }
+        guard !herdrAppRuns, let store, !Shown.isLookedAt(t.address) else { return }
         let space = store.spaces.first { $0.tabs.contains { $0.terminals.contains(t.address) } }
         let tab = space?.tabs.first { $0.terminals.contains(t.address) }
         let content = UNMutableNotificationContent()
-        content.title = kind == .blocked ? "\(name(t)) needs you" : "\(name(t)) finished"
-        content.body = [space.map { store.displayName($0) }, tab.map(\.displayName)].compactMap { $0 }.joined(separator: " · ")
+        content.title = space.map { store.displayName($0) } ?? "Herdr"
+        content.subtitle = Self.session(t, tab: tab)
         content.userInfo = ["terminal": t.address]
-        // One notification per terminal: a newer one replaces the older.
-        let request = UNNotificationRequest(identifier: t.address, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
-    }
-
-    /// The agent's name as Herdr gives it ("Claude finished"): programs.json's `name`, else
-    /// the reported app's first word (claude-code → Claude), else what runs.
-    private func name(_ t: CoreTerminal) -> String {
-        guard let app = t.agentApp else { return t.displayName }
-        let programs = (try? Data(contentsOf: ModHost.appHome.appendingPathComponent("programs.json")))
-            .flatMap { try? JSON.parse($0) }?["programs"]
-        let first = String(app.split(separator: "-").first ?? Substring(app))
-        return programs?[app]["name"].string ?? programs?[first]["name"].string ?? first.capitalized
-    }
-
-    /// Herdr's `sounds`: off unless enabled; its own file for done/blocked, else a system sound.
-    private func playSound(_ kind: Attention) {
-        let sounds = look?.settings.raw["sounds"]
-        guard sounds?["enabled"].bool == true else { return }
-        if let path = sounds?[kind == .blocked ? "blocked" : "done"].string {
-            let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : ModHost.appHome.appendingPathComponent(path)
-            if let sound = NSSound(contentsOf: url, byReference: true) { sound.play(); return }
+        content.threadIdentifier = space?.id ?? "herdr"
+        content.interruptionLevel = .active
+        let address = t.address
+        Task {
+            if kind == .blocked {
+                // What it asks, from its screen (read now: the status may come before the prompt is drawn).
+                let screen = try? await store.client?.call("terminal.read", ["terminal": .string(address)])
+                let question = ScreenQuestion.from(screen?["text"].string ?? "")
+                content.body = ["Waiting for your input", question].filter { !$0.isEmpty }.joined(separator: "\n")
+                content.sound = .default
+            } else {
+                content.body = "Finished"
+            }
+            // One per terminal: a newer one replaces the older.
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: address, content: content, trigger: nil))
+            up.insert(address)
         }
-        NSSound(named: kind == .blocked ? "Funk" : "Glass")?.play()
+    }
+
+    /// The session, as the sidebar names it: the pane's name, else the program's title (without
+    /// a leading status mark or spinner), else the tab's.
+    static func session(_ t: CoreTerminal, tab: SpaceTab?) -> String {
+        if let name = tab?.paneNames[t.address] { return name }
+        let title = (t.title ?? "").drop { !($0.isLetter || $0.isNumber || "([{\"'~/".contains($0)) }
+        if !title.isEmpty { return String(title) }
+        return tab.map { "Tab \($0.displayName)" } ?? t.displayName
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

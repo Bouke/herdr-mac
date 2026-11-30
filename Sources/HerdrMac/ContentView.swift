@@ -16,11 +16,15 @@ struct ContentView: View {
     @State private var windowID = UUID()
     @State private var closing: CloseRequest?
     @State private var pickingFolder = false
+    /// A space, tab or session being renamed in the sidebar (the terminal leaves the keyboard to it).
+    @State private var renaming: Renaming?
     @State private var confirmingUpdate = false
     @State private var showingUpdateMessage = false
     private let updater = Updater.shared
 
     struct CloseRequest {
+        /// A whole space (its name), else a tab.
+        var space: (id: String, name: String, tabs: Int)? = nil
         let tabID: String?
         let terminals: [String]
         let busy: String
@@ -29,7 +33,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(selection: $selection)
+            sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 400)
         } detail: {
             detail
@@ -95,6 +99,8 @@ struct ContentView: View {
         .onChange(of: selectedTerminal?.needsSeen) { markSelectedSeen() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in markSelectedSeen() }
         .onChange(of: selection, initial: true) { _, address in
+            // Another row picked while renaming: the name typed so far is kept (RenameField).
+            if renaming != nil { renaming = nil }
             if let address { UserDefaults.standard.set(address, forKey: Self.shownKey) }
             markSelectedSeen()
             if let address { memory.note(address, in: store.navGroups) }
@@ -105,23 +111,31 @@ struct ContentView: View {
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTab: newShell,
-                                                           newSpace: { pickingFolder = true }, closeTab: requestCloseTab,
-                                                           openRecent: openRecent))
+                                                           newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
+                                                           openRecent: openRecent, rename: startRename))
         // New Space…: the native folder picker, starting next to the folder you're in.
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { newSpace(url.path) }
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
         .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store }
-        .background(WindowKeys(selection: selection, navigate: navigate, closeTab: requestCloseTab,
-                               newTab: newShell, newSpace: { pickingFolder = true }))
-        .alert("Close this tab?", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
+        .background(WindowKeys(selection: selection, navigate: navigate, closeTab: { requestCloseTab() },
+                               newTab: newShell, newSpace: { pickingFolder = true }, rename: startRename))
+        .alert(closing?.space.map { "Close “\($0.name)”?" } ?? "Close this tab?",
+               isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                presenting: closing) { request in
-            Button("Close Tab", role: .destructive) { close(request) }.keyboardShortcut(.defaultAction)
+            Button(request.space == nil ? "Close Tab" : "Close Space", role: .destructive) { close(request) }.keyboardShortcut(.defaultAction)
             Button("Cancel", role: .cancel) {}
         } message: { request in
-            Text("\(request.busy) is still running here and will be stopped.")
+            Text(closeMessage(request))
         }
+    }
+
+    private func closeMessage(_ r: CloseRequest) -> String {
+        guard let space = r.space else { return "\(r.busy) is still running here and will be stopped." }
+        let tabs = space.tabs == 1 ? "Its tab closes" : "Its \(space.tabs) tabs close"
+        let running = r.busy.isEmpty ? "" : "; \(r.busy) will be stopped"
+        return "\(tabs)\(running). It stays under File → Open Recent."
     }
 
     private func markSelectedSeen() {
@@ -131,18 +145,20 @@ struct ContentView: View {
 
     /// ⌘W closes the tab, carefully: a tab where only shells run
     /// closes at once; one running a program (claude, vim...) asks first.
-    private func requestCloseTab() {
-        guard let selection else { return }
-        let tab = store.spaces.flatMap(\.tabs).first { $0.terminals.contains(selection) }
-        let terminals = (tab?.terminals ?? [selection]).filter { store.terminals[$0]?.isLive == true }
+    /// `address`: the tab showing it (a row's menu); nil: the one shown.
+    private func requestCloseTab(_ address: String? = nil) {
+        guard let target = address ?? selection else { return }
+        let tab = store.spaces.flatMap(\.tabs).first { $0.terminals.contains(target) }
+        let terminals = (tab?.terminals ?? [target]).filter { store.terminals[$0]?.isLive == true }
         let busy = terminals.compactMap { store.terminals[$0] }.filter { !$0.isShell }
         let names = Array(Set(busy.map { $0.agentApp ?? $0.program ?? $0.address })).sorted().joined(separator: ", ")
         // Back to the terminal shown before this one; never having left it, the next tab in
         // the space, else the previous, else another space.
         let inTab = Set(terminals)
-        let after = memory.previous(excluding: inTab) { store.terminals[$0]?.isLive == true }
+        // Another tab than the one shown: the shown one stays.
+        let after = selection.map(inTab.contains) == false ? nil : memory.previous(excluding: inTab) { store.terminals[$0]?.isLive == true }
             ?? [Navigation.tabNext, .tabPrev, .spaceNext].lazy.compactMap {
-                Navigator.target($0, from: selection, groups: store.navGroups, agents: [], memory: memory)
+                Navigator.target($0, from: target, groups: store.navGroups, agents: [], memory: memory)
             }.first { !inTab.contains($0) }
         let request = CloseRequest(tabID: tab?.id, terminals: terminals, busy: names, after: after)
         if busy.isEmpty { close(request) } else { closing = request }
@@ -152,9 +168,25 @@ struct ContentView: View {
         closing = nil
         if let after = request.after { selection = after }
         Task {
-            do { try await store.closeTab(id: request.tabID, terminals: request.terminals) }
-            catch { self.error = "Couldn't close the tab: \(error)" }
+            do {
+                if let space = request.space { try await store.closeSpace(id: space.id, terminals: request.terminals) }
+                else { try await store.closeTab(id: request.tabID, terminals: request.terminals) }
+            } catch { self.error = "Couldn't close it: \(error)" }
         }
+    }
+
+    /// Closes a space with its tabs (Herdr's `space.close`); always asks, as Herdr does.
+    private func requestCloseSpace(_ space: Space) {
+        let terminals = space.tabs.flatMap(\.terminals).filter { store.terminals[$0]?.isLive == true }
+        let busy = terminals.compactMap { store.terminals[$0] }.filter { !$0.isShell }
+        let names = Array(Set(busy.map { $0.agentApp ?? $0.program ?? $0.address })).sorted().joined(separator: ", ")
+        let inSpace = Set(terminals)
+        let after = selection.map(inSpace.contains) == true
+            ? memory.previous(excluding: inSpace) { store.terminals[$0]?.isLive == true }
+                ?? store.liveTerminals.first { !inSpace.contains($0.address) }?.address
+            : nil
+        closing = CloseRequest(space: (space.id, store.displayName(space), space.tabs.count), tabID: nil,
+                               terminals: terminals, busy: names, after: after)
     }
 
     /// Runs a switching command (tab/space/agent next, previous, N) from the Go menu.
@@ -191,7 +223,8 @@ struct ContentView: View {
                     // with no new process, connection or history to replay.
                     ZStack {
                         ForEach(kept(address), id: \.self) { kept in
-                            TerminalView(address: kept, hcPath: hc, observe: Self.watchOnly(kept), active: kept == address) {
+                            TerminalView(address: kept, hcPath: hc, observe: Self.watchOnly(kept), active: kept == address,
+                                         keyboard: renaming == nil) {
                                 detached.insert(kept)
                             }
                             .id("\(kept)#\(attachGeneration)")
@@ -286,6 +319,18 @@ struct ContentView: View {
         }
     }
 
+    /// Herdr's tab.rename, space.rename, pane.rename for what's shown: named in the sidebar.
+    private func startRename(_ command: String) {
+        guard let selection else { return }
+        let space = store.spaces.first { $0.tabs.contains { $0.terminals.contains(selection) } }
+        let tab = space?.tabs.first { $0.terminals.contains(selection) }
+        switch command {
+        case "tab.rename": renaming = tab.map { .tab($0.id) }
+        case "space.rename": renaming = space.map { .space($0.id) }
+        default: renaming = .pane(selection)
+        }
+    }
+
     private func openRecent(_ space: RecentSpace) {
         Task {
             do { selection = try await store.reopen(space) }
@@ -293,8 +338,14 @@ struct ContentView: View {
         }
     }
 
-    private func newShell() {
-        let space = selectedSpace
+    private var sidebar: Sidebar {
+        Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
+                newTab: { space in newShell(in: space) }, closeSpace: { space in requestCloseSpace(space) })
+    }
+
+    private func newShell() { newShell(in: selectedSpace) }
+
+    private func newShell(in space: Space?) {
         Task {
             do { selection = try await store.newShell(in: space) }
             catch { self.error = "\(error)" }

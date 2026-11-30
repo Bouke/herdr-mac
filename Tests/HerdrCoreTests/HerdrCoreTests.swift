@@ -302,3 +302,32 @@ import Testing
     #expect(KeyCombo("cmd--") == KeyCombo([.command], "-") && KeyCombo("cmd-+") == KeyCombo([.command, .shift], "="))
     #expect(KeyCombo("fn-f")?.modifiers == [.function] && KeyCombo("cmd-return")?.key == "enter")
 }
+
+@Test func renamingAndANewSpaceFollowHerdr() throws {
+    let doc = try JSON.parse(Data("""
+    {"spaces": [
+      {"id": "sp1", "name": "", "folder": "/a", "tabs": [
+        {"id": "tb1", "name": "", "root": {"id": "tb1", "type": "row", "children": [{"id": "p1", "type": "block", "content": {"terminal": "t1"}}]}},
+        {"id": "tb2", "name": "", "root": {"id": "tb2", "type": "row", "children": [{"id": "p2", "type": "block", "content": {"terminal": "t2"}}]}}]}]}
+    """.utf8))
+    let named = try #require(HerdrDocument.renaming("sp1", to: "  Work ", in: doc))
+    #expect(HerdrDocument.spaces(from: named)[0].name == "Work", "trimmed")
+    let tab = try #require(HerdrDocument.renaming("tb2", to: "fix login", in: doc))
+    #expect(HerdrDocument.spaces(from: tab)[0].tabs[1].displayName == "fix login")
+    #expect(HerdrDocument.spaces(from: try #require(HerdrDocument.renaming("tb2", to: "", in: tab)))[0].tabs[1].displayName == "2")
+    let pane = try #require(HerdrDocument.renaming(pane: "t2", to: "api", in: doc))
+    #expect(HerdrDocument.spaces(from: pane)[0].tabs[1].paneNames == ["t2": "api"])
+    let unnamed = try #require(HerdrDocument.renaming(pane: "t2", to: " ", in: pane))
+    #expect(unnamed["spaces"].array?[0]["tabs"].array?[1]["root"]["children"].array?[0]["title"] == .null, "no title left")
+    #expect(HerdrDocument.renaming("sp9", to: "x", in: doc) == nil)
+    let own = try #require(HerdrDocument.moving(tab: "tb2", toNewSpace: "spN", folder: "/b", in: doc))
+    #expect(HerdrDocument.spaces(from: own).map { "\($0.id):\($0.tabs.map(\.id))" } == ["sp1:[\"tb1\"]", "spN:[\"tb2\"]"])
+    let last = try #require(HerdrDocument.moving(tab: "tb1", toNewSpace: "spM", folder: "/c", in: own))
+    #expect(HerdrDocument.spaces(from: last).map(\.id) == ["spN", "spM"], "its emptied space closes")
+}
+
+@Test func closingASpaceDropsItWhole() throws {
+    let doc = try JSON.parse(Data(#"{"spaces": [{"id": "sp1", "name": "", "folder": "/a", "tabs": []}, {"id": "sp2", "name": "", "folder": "/b", "tabs": []}]}"#.utf8))
+    #expect(HerdrDocument.spaces(from: try #require(HerdrDocument.removing(space: "sp1", in: doc))).map(\.id) == ["sp2"])
+    #expect(HerdrDocument.removing(space: "sp9", in: doc) == nil)
+}

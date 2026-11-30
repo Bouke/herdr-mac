@@ -7,7 +7,16 @@ import UniformTypeIdentifiers
 struct Sidebar: View {
     @Environment(HerdrStore.self) private var store
     @Environment(Look.self) private var look
+    @State private var dragWatch = TabDragWatch.shared
+    /// Spaces folded away, as Mail's groups (by id, kept between launches).
+    @AppStorage("HerdrMac Collapsed Spaces") private var collapsedIDs = ""
     @Binding var selection: String?
+    /// What's being renamed in place, if anything.
+    @Binding var renaming: Renaming?
+    /// A row's tab, closed as ⌘W closes the shown one (asking while a program runs).
+    let closeTab: (String) -> Void
+    let newTab: (Space) -> Void
+    let closeSpace: (Space) -> Void
 
     var body: some View {
         // Mods placed in the sidebar sit under the list, as a sidebar block does in Herdr.
@@ -17,8 +26,12 @@ struct Sidebar: View {
             ScrollViewReader { proxy in
                 list.onChange(of: selection) { _, address in
                     guard let address else { return }
+                    // Switched to (keys, a notification) inside a folded space: unfold it.
+                    if let space = store.spaces.first(where: { $0.tabs.contains { $0.terminals.contains(address) } }),
+                       !expanded(space).wrappedValue { expanded(space).wrappedValue = true }
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(address, anchor: nil) }
                 }
+
             }
             SidebarMods()
         }
@@ -27,14 +40,28 @@ struct Sidebar: View {
     private var list: some View {
         List(selection: $selection) {
             ForEach(store.spaces) { space in
-                Section {
+                Section(isExpanded: expanded(space)) {
                     let rows = rows(of: space)
                     ForEach(rows, id: \.address) { row in
-                        TerminalRow(terminal: store.terminals[row.address]!, tab: row.tab, split: row.tab.terminals.count > 1)
+                        TerminalRow(terminal: store.terminals[row.address]!, tab: row.tab, split: row.tab.terminals.count > 1,
+                                    renaming: $renaming, rename: rename, selected: selection == row.address)
                             .tag(row.address)
                             .id(row.address)
                             // A row drags its whole tab (a split tab's rows move together).
                             .draggable(TabDrag(id: row.tab.id))
+                            // About this row: its session and its tab.
+                            .contextMenu {
+                                Button("Rename…") { renaming = .pane(row.address) }
+                                Menu("Move To") {
+                                    ForEach(store.spaces.filter { $0.id != space.id && $0.machine == nil }) { other in
+                                        Button(store.displayName(other)) { moveTab(row.tab.id, to: other) }
+                                    }
+                                    Divider()
+                                    Button("New Space") { moveToNewSpace(row.tab.id) }
+                                }
+                                Divider()
+                                Button("Close Tab") { closeTab(row.address) }
+                            }
                     }
                     // Dropped between rows, here or in another space: the tab moves there,
                     // with the list's own insertion line showing where.
@@ -42,12 +69,17 @@ struct Sidebar: View {
                         if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
                     }
                 } header: {
-                    // The space's most urgent state right after its name: a header has
-                    // other insets than its rows, so a trailing mark never lines up.
-                    HStack(spacing: 5) {
-                        Text(store.displayName(space))
-                        StatusMark(state: store.state(of: space.tabs.flatMap(\.terminals)))
-                            .imageScale(.small)
+                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace)
+                }
+            }
+            // While a tab is dragged, under the last space: drop it there for a space of its own.
+            if dragWatch.dragging {
+                Section {
+                    ForEach(["new"], id: \.self) { _ in
+                        NewSpaceDrop().selectionDisabled()
+                    }
+                    .dropDestination(for: TabDrag.self) { items, _ in
+                        if let id = items.first?.id { moveToNewSpace(id) }
                     }
                 }
             }
@@ -55,7 +87,7 @@ struct Sidebar: View {
             if !loose.isEmpty {
                 Section("Other terminals") {
                     ForEach(loose) { t in
-                        TerminalRow(terminal: t, tab: nil, split: false).tag(t.address).id(t.address)
+                        TerminalRow(terminal: t, tab: nil, split: false, renaming: $renaming, rename: rename).tag(t.address).id(t.address)
                     }
                 }
             }
@@ -80,9 +112,51 @@ struct Sidebar: View {
 extension Sidebar {
     struct Row { let tab: SpaceTab; let address: String }
 
+    func expanded(_ space: Space) -> Binding<Bool> {
+        Binding {
+            !collapsedIDs.split(separator: " ").contains(Substring(space.id))
+        } set: { open in
+            var ids = Set(collapsedIDs.split(separator: " ").map(String.init))
+            if open { ids.remove(space.id) } else { ids.insert(space.id) }
+            // Only spaces that still exist: a closed one's id never comes back.
+            let live = Set(store.spaces.map(\.id))
+            collapsedIDs = ids.filter(live.contains).sorted().joined(separator: " ")
+        }
+    }
+
     /// A space's rows: each tab's live terminals, in order.
     func rows(of space: Space) -> [Row] {
         space.tabs.flatMap { tab in tab.terminals.filter { store.terminals[$0]?.isLive == true }.map { Row(tab: tab, address: $0) } }
+    }
+
+    /// A name typed in place (nil: cancelled). Empty: Herdr's own name again.
+    func rename(_ target: Renaming, _ name: String?) {
+        renaming = nil
+        guard let name else { return }
+        Task {
+            do {
+                switch target {
+                case .space(let id), .tab(let id): try await store.rename(id, to: name)
+                case .pane(let address): try await store.renamePane(of: address, to: name)
+                }
+            } catch { NSLog("herdr-mac: renaming failed: \(error)") }
+        }
+    }
+
+    /// To the end of another space (the row menu's Move To).
+    func moveTab(_ id: String, to space: Space) {
+        Task {
+            do { try await store.moveTab(id, to: space.id, at: nil) }
+            catch { NSLog("herdr-mac: moving tab \(id) failed: \(error)") }
+        }
+    }
+
+    func moveToNewSpace(_ id: String) {
+        TabDragWatch.shared.dragging = false
+        Task {
+            do { try await store.moveTabToNewSpace(id) }
+            catch { NSLog("herdr-mac: new space failed: \(error)") }
+        }
     }
 
     func move(_ id: String, to space: Space, atRow index: Int, rows: [Row]) {
@@ -90,6 +164,202 @@ extension Sidebar {
         Task {
             do { try await store.moveTab(id, to: space.id, at: at) }
             catch { NSLog("herdr-mac: moving tab \(id) failed: \(error)") }
+        }
+    }
+}
+
+/// A space's section header: its name and most urgent state, and while the pointer is over
+/// it a + for a new tab on the right, as Mail's mailbox headers have.
+struct SpaceHeader: View {
+    @Environment(HerdrStore.self) private var store
+    let space: Space
+    @Binding var renaming: Renaming?
+    let rename: (Renaming, String?) -> Void
+    let newTab: (Space) -> Void
+    let closeSpace: (Space) -> Void
+    @State private var hovered = false
+    /// For screenshots in tests: shown without hovering.
+    static let alwaysShown = ProcessInfo.processInfo.environment["HERDR_MAC_SHOW_HOVER"] != nil
+
+    var body: some View {
+        // The state right after the name: a header has other insets than its rows, so a
+        // trailing mark never lines up.
+        HStack(spacing: 5) {
+            if renaming == .space(space.id) {
+                RenameField(name: space.name, placeholder: store.displayName(space)) { rename(.space(space.id), $0) }
+            } else {
+                Text(store.displayName(space))
+                StatusMark(state: store.state(of: space.tabs.flatMap(\.terminals)))
+                    .imageScale(.small)
+                Spacer(minLength: 4)
+                // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
+                Button { newTab(space) } label: {
+                    Image(systemName: "rectangle.badge.plus")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 8)
+                .help("New tab in \(store.displayName(space))")
+                .opacity(hovered || Self.alwaysShown ? 1 : 0)
+            }
+        }
+        // Room around the name, as Mail's group headers have (the list's own is tight).
+        .padding(.vertical, 5)
+        .contentShape(Rectangle())
+        // Hovering the whole header row, as the system's chevron does (not only this content).
+        .background(RowHover(hovered: $hovered))
+        .onTapGesture(count: 2) { renaming = .space(space.id) }
+        .contextMenu {
+            Button("New Tab") { newTab(space) }
+            Button("Rename Space…") { renaming = .space(space.id) }
+            Divider()
+            Button("Close Space…") { closeSpace(space) }
+        }
+    }
+}
+
+/// Whether the pointer is over the list row this view sits in (its NSTableRowView), the area
+/// the system shows a section's disclosure chevron for.
+struct RowHover: NSViewRepresentable {
+    @Binding var hovered: Bool
+
+    func makeNSView(context: Context) -> Tracker { Tracker() }
+    func updateNSView(_ view: Tracker, context: Context) {
+        view.changed = { hovered = $0 }
+        view.attach()
+    }
+
+    final class Tracker: NSView {
+        var changed: ((Bool) -> Void)?
+        private weak var row: NSView?
+        private var area: NSTrackingArea?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        /// Tracks the row it's in now (rows are reused as the list scrolls).
+        func attach() {
+            var v = superview
+            while let s = v, !(s is NSTableRowView) { v = s.superview }
+            guard let row = v, row !== self.row else { return }
+            if let area, let old = self.row { old.removeTrackingArea(area) }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+            row.addTrackingArea(area)
+            self.row = row
+            self.area = area
+        }
+
+        override func mouseEntered(with event: NSEvent) { changed?(true) }
+        override func mouseExited(with event: NSEvent) { changed?(false) }
+
+        deinit { if let area, let row { row.removeTrackingArea(area) } }
+    }
+}
+
+/// Mail's rename: a click on the item that was already selected (not the click that selected
+/// it) starts renaming at once.
+@MainActor
+enum ClickToRename {
+    private static var selectedSince: [String: Date] = [:]
+
+    /// Called with whether `address` is selected, to know since when.
+    static func note(_ address: String, selected: Bool) {
+        if selected { if selectedSince[address] == nil { selectedSince[address] = Date() } } else { selectedSince[address] = nil }
+    }
+
+    /// The click that selects a row ends a moment after it selected it; a later one renames.
+    static func clicked(_ address: String, selected: Bool, start: () -> Void) {
+        guard selected, let since = selectedSince[address], Date().timeIntervalSince(since) > 0.3 else { return }
+        start()
+    }
+}
+
+/// What can be renamed in place: a space or tab (by id) or the pane showing a terminal.
+enum Renaming: Equatable {
+    case space(String), tab(String), pane(String)
+}
+
+/// A name being edited where it shows, as in the Finder: Return keeps it, Esc goes back,
+/// clicking elsewhere keeps it. Empty: Herdr's own name.
+struct RenameField: View {
+    let name: String
+    let placeholder: String
+    let done: (String?) -> Void
+    @State private var text = ""
+    @State private var finished = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        // Plain, in the row's own font, so the row keeps its height (as the Finder's).
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 2)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accentColor, lineWidth: 1.5))
+            .focused($focused)
+            .onAppear { text = name; focused = true }
+            .onSubmit { finish(text) }
+            .onExitCommand { finish(nil) }
+            .onChange(of: focused) { _, now in if !now { finish(text) } }
+            // Ended from outside (another row clicked): kept, as clicking elsewhere does.
+            .onDisappear { finish(text) }
+    }
+
+    private func finish(_ value: String?) {
+        guard !finished else { return }
+        finished = true
+        done(value)
+    }
+}
+
+/// The list's last row, under the last space: a place to drop a tab for a space of its own.
+/// Empty until a tab is dragged over it.
+struct NewSpaceDrop: View {
+    var body: some View {
+        Label("New Space", systemImage: "plus.rectangle.on.rectangle")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [4])))
+    }
+}
+
+/// Whether a row of the sidebar is being dragged: from a press in its table that then moves,
+/// until no mouse button is down any more (a drag session doesn't hand out its release).
+@MainActor @Observable
+final class TabDragWatch {
+    static let shared = TabDragWatch()
+    var dragging = false
+    @ObservationIgnored weak var table: NSTableView?
+    @ObservationIgnored private var pressedInTable = false
+    @ObservationIgnored private var monitor: Any?
+
+    private init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged]) { [weak self] event in
+            MainActor.assumeIsolated { self?.saw(event) }
+            return event
+        }
+    }
+
+    private func saw(_ event: NSEvent) {
+        guard let table, event.window === table.window else { return }
+        if event.type == .leftMouseDown {
+            pressedInTable = table.bounds.contains(table.convert(event.locationInWindow, from: nil))
+        } else if pressedInTable, !dragging {
+            dragging = true
+            Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                    timer.invalidate()
+                    self?.dragging = false
+                    self?.pressedInTable = false
+                }
+            }
         }
     }
 }
@@ -106,21 +376,44 @@ struct TerminalRow: View {
     let terminal: CoreTerminal
     let tab: SpaceTab?
     let split: Bool
+    @Binding var renaming: Renaming?
+    let rename: (Renaming, String?) -> Void
+    var selected = false
+
+    /// The pane's name when someone gave it one (Herdr's `pane.rename`), else the program's title.
+    private var paneName: String? { tab?.paneNames[terminal.address] }
 
     var body: some View {
         HStack(spacing: 8) {
             ProgramIcon(terminal: terminal)
             VStack(alignment: .leading, spacing: 1) {
-                Text(terminal.displayName).lineLimit(1)
-                    // Done and seen, idle, or a shell at its prompt: nothing to look at, lighter.
-                    .foregroundStyle(quiet ? .secondary : .primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if renaming == .pane(terminal.address) {
+                    RenameField(name: paneName ?? "", placeholder: terminal.displayName) { rename(.pane(terminal.address), $0) }
+                } else {
+                    Text(paneName ?? terminal.displayName).lineLimit(1)
+                        // Done and seen, idle, or a shell at its prompt: nothing to look at, lighter.
+                        .foregroundStyle(quiet ? .secondary : .primary)
+                        // Double-click a name to rename it, as in the Finder: this one, the session.
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { renaming = .pane(terminal.address) })
+                        // Or click it when it's already the selected one, as in Mail.
+                        .simultaneousGesture(TapGesture().onEnded { ClickToRename.clicked(terminal.address, selected: selected) { renaming = .pane(terminal.address) } })
+                }
+                // A tab is renamed on its first row, where its name shows.
+                if let tab, renaming == .tab(tab.id), tab.terminals.first == terminal.address {
+                    RenameField(name: tab.name, placeholder: "Tab \(tab.index + 1)") { rename(.tab(tab.id), $0) }
+                        .font(.caption)
+                } else {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        // The line below names the tab.
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { if let tab { renaming = .tab(tab.id) } })
+                }
             }
             Spacer(minLength: 4)
             StatusMark(state: terminal.shownState)
         }
         .padding(.vertical, 2)
         .help("\(terminal.address) · \(terminal.cwd ?? "")")
+        .onChange(of: selected, initial: true) { _, now in ClickToRename.note(terminal.address, selected: now) }
     }
 
     private var quiet: Bool {
@@ -250,6 +543,7 @@ private struct ListRefusesFocus: NSViewRepresentable {
                 guard let a = ancestor else { return }
                 if let table = Self.table(in: a) {
                     table.refusesFirstResponder = true
+                    TabDragWatch.shared.table = table
                     keepSelectionVisible(table)
                     if window?.firstResponder === table { window?.makeFirstResponder(nil) }
                     return

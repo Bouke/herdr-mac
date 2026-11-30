@@ -10,6 +10,7 @@ struct WindowActions: Equatable {
     let newSpace: @MainActor () -> Void
     let closeTab: @MainActor () -> Void
     let openRecent: @MainActor (RecentSpace) -> Void
+    let rename: @MainActor (String) -> Void
     static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window }
 }
 
@@ -35,7 +36,8 @@ struct FileCommands: Commands {
                 .menuKey("space.new", in: keys)
                 .disabled(actions == nil)
             Menu("Open Recent") {
-                ForEach(store.recent, id: \.self) { space in
+                // Not one whose folder is gone: it can't open there again.
+                ForEach(store.recent.filter { FileManager.default.fileExists(atPath: $0.folder) }, id: \.self) { space in
                     Button(space.title) { actions?.openRecent(space) }
                         .help(space.folder)
                 }
@@ -64,6 +66,22 @@ struct FileCommands: Commands {
                 item.keyEquivalent = "n"
                 item.keyEquivalentModifierMask = [.command, .option]
             }
+        }
+    }
+}
+
+/// Tab menu: renaming what's shown, as Herdr's tab.rename, space.rename and pane.rename; the
+/// keys are keys.json's, else herdr-mac's (⇧⌘I as Terminal.app's Edit Title).
+struct TabCommands: Commands {
+    @FocusedValue(\.windowActions) private var actions
+    let look: Look
+
+    var body: some Commands {
+        let keys = KeyMap(look.keys)
+        CommandMenu("Tab") {
+            Button("Rename Tab…") { actions?.rename("tab.rename") }.menuKey("tab.rename", in: keys).disabled(actions == nil)
+            Button("Rename Space…") { actions?.rename("space.rename") }.menuKey("space.rename", in: keys).disabled(actions == nil)
+            Button("Rename Session…") { actions?.rename("pane.rename") }.menuKey("pane.rename", in: keys).disabled(actions == nil)
         }
     }
 }

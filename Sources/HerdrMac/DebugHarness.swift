@@ -308,6 +308,7 @@ enum DebugHarness {
         let shift = flags.contains(.shift)
         switch key {
         case "tab": return (48, "\t", flags)
+        case "f2": return (120, "\u{F705}", flags.union(.function))
         case "escape", "esc": return (53, "\u{1b}", flags)
         case "return", "enter": return (36, "\r", flags)
         case "]": return (30, shift ? "}" : "]", flags)

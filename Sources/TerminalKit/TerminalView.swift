@@ -12,14 +12,18 @@ public struct TerminalView: NSViewRepresentable {
     /// The one shown: started with the size, given keyboard focus. Hidden copies (kept for
     /// quick switching) never take the size and don't draw.
     let active: Bool
+    /// Whether the shown one takes the keyboard: not while the window types elsewhere (a name).
+    let keyboard: Bool
     let onDetach: () -> Void
 
     /// `observe`: watch only (`hc attach --observe`): never types into or resizes the terminal.
-    public init(address: String, hcPath: String, observe: Bool = false, active: Bool = true, onDetach: @escaping () -> Void = {}) {
+    public init(address: String, hcPath: String, observe: Bool = false, active: Bool = true, keyboard: Bool = true,
+                onDetach: @escaping () -> Void = {}) {
         self.address = address
         self.hcPath = hcPath
         self.observe = observe
         self.active = active
+        self.keyboard = keyboard
         self.onDetach = onDetach
     }
 
@@ -45,7 +49,7 @@ public struct TerminalView: NSViewRepresentable {
         view.onClose = onDetach
         view.setVisible(active)
         // Shown again: it gets the keyboard (and so, through the relay, the size).
-        if active, view.window?.firstResponder !== view {
+        if active, keyboard, view.window?.firstResponder !== view {
             DispatchQueue.main.async { if view.window?.firstResponder !== view { view.window?.makeFirstResponder(view) } }
         }
     }

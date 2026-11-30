@@ -242,6 +242,15 @@ public final class HerdrStore {
         for address in addresses { _ = try await client.call("terminal.kill", ["terminal": .string(address)]) }
     }
 
+    /// Closes a space as Herdr's `space.close`: out of the document (so into Open Recent), and
+    /// its terminals ended.
+    public func closeSpace(id: String, terminals addresses: [String]) async throws {
+        guard let client else { throw HcError("not connected") }
+        pendingTabs.removeAll { $0.space == id }
+        try await editDocument { HerdrDocument.removing(space: id, in: $0) }
+        for address in addresses { _ = try await client.call("terminal.kill", ["terminal": .string(address)]) }
+    }
+
     /// Moves a tab, within its space or to another. Its terminals get the new space's
     /// `herdr.space` label too, so they'd stay there should the document ever lose them.
     public func moveTab(_ id: String, to space: String, at index: Int?) async throws {
@@ -255,6 +264,28 @@ public final class HerdrStore {
         for t in addresses {
             _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
         }
+    }
+
+    /// Moves a tab into a new space of its own, in its first terminal's folder.
+    public func moveTabToNewSpace(_ id: String) async throws {
+        guard let client else { throw HcError("not connected") }
+        let tab = spaces.flatMap(\.tabs).first { $0.id == id }
+        let folder = tab?.terminals.first.flatMap { terminals[$0]?.cwd } ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let space = HerdrDocument.newId("sp")
+        try await editDocument { HerdrDocument.moving(tab: id, toNewSpace: space, folder: folder, in: $0) }
+        for t in tab?.terminals ?? [] {
+            _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
+        }
+    }
+
+    /// Names a space or tab (empty: Herdr's own name again).
+    public func rename(_ id: String, to name: String) async throws {
+        try await editDocument { HerdrDocument.renaming(id, to: name, in: $0) }
+    }
+
+    /// Names the pane showing a terminal (empty: the program's title again).
+    public func renamePane(of terminal: String, to name: String) async throws {
+        try await editDocument { HerdrDocument.renaming(pane: terminal, to: name, in: $0) }
     }
 
     // MARK: Herdr's document

@@ -56,6 +56,8 @@ public struct SpaceTab: Identifiable, Sendable, Equatable {
     public var index: Int
     /// Terminal addresses in the tab's split tree, left-to-right / top-to-bottom.
     public var terminals: [String]
+    /// Names people gave a pane (Herdr's `pane.rename`), by its terminal.
+    public var paneNames: [String: String] = [:]
     public var displayName: String { name.isEmpty ? "\(index + 1)" : name }
 }
 
@@ -118,7 +120,9 @@ public enum HerdrDocument {
                 guard let tid = t["id"].string else { return nil }
                 var addresses: [String] = []
                 collect(t["root"], into: &addresses)
-                return SpaceTab(id: tid, name: t["name"].string ?? "", index: i, terminals: addresses)
+                var names: [String: String] = [:]
+                collectTitles(t["root"], into: &names)
+                return SpaceTab(id: tid, name: t["name"].string ?? "", index: i, terminals: addresses, paneNames: names)
             }
             return Space(id: id, name: s["name"].string ?? "", folder: s["folder"].string,
                          machine: s["machine"].string, tabs: tabs)
@@ -128,6 +132,11 @@ public enum HerdrDocument {
     static func collect(_ node: JSON, into out: inout [String]) {
         if let t = node["content"]["terminal"].string { out.append(t) }
         for child in node["children"].array ?? [] { collect(child, into: &out) }
+    }
+
+    static func collectTitles(_ node: JSON, into out: inout [String: String]) {
+        if let t = node["content"]["terminal"].string, let title = node["title"].string, !title.isEmpty { out[t] = title }
+        for child in node["children"].array ?? [] { collectTitles(child, into: &out) }
     }
 
     /// The document's spaces with tabs this app started that Herdr hasn't written yet:
@@ -227,6 +236,76 @@ public enum HerdrDocument {
         var out = value
         out["spaces"] = .array(spaces)
         return out
+    }
+
+    /// A tab moved into a new space of its own, last, in `folder` (Herdr names it after that).
+    /// Its old space closes when it was its last tab.
+    public static func moving(tab id: String, toNewSpace space: String, folder: String, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array,
+              let from = spaces.firstIndex(where: { ($0["tabs"].array ?? []).contains { $0["id"].string == id } }) else { return nil }
+        var tabs = spaces[from]["tabs"].array ?? []
+        let tab = tabs.remove(at: tabs.firstIndex { $0["id"].string == id }!)
+        if tabs.isEmpty { spaces.remove(at: from) } else { spaces[from]["tabs"] = .array(tabs) }
+        spaces.append(["id": .string(space), "name": "", "folder": .string(folder), "tabs": [tab]])
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    /// Names a space or a tab, as `space.rename` / `tab.rename`: trimmed, and an empty name
+    /// is unnamed again (Herdr's own name: its folder or repo, the tab's number).
+    public static func renaming(_ id: String, to name: String, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array else { return nil }
+        let name = JSON.string(name.trimmingCharacters(in: .whitespacesAndNewlines))
+        for si in spaces.indices {
+            if spaces[si]["id"].string == id { spaces[si]["name"] = name; return with(spaces, in: value) }
+            var tabs = spaces[si]["tabs"].array ?? []
+            if let ti = tabs.firstIndex(where: { $0["id"].string == id }) {
+                tabs[ti]["name"] = name
+                spaces[si]["tabs"] = .array(tabs)
+                return with(spaces, in: value)
+            }
+        }
+        return nil
+    }
+
+    /// Names the pane showing a terminal, as `pane.rename` (its `title`); empty: unnamed again.
+    public static func renaming(pane terminal: String, to name: String, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array else { return nil }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        func retitle(_ node: inout JSON) -> Bool {
+            if node["content"]["terminal"].string == terminal {
+                if name.isEmpty, case .object(var o) = node { o.removeValue(forKey: "title"); node = .object(o) } else { node["title"] = .string(name) }
+                return true
+            }
+            guard var c = node["children"].array else { return false }
+            for i in c.indices where retitle(&c[i]) { node["children"] = .array(c); return true }
+            return false
+        }
+        for si in spaces.indices {
+            var tabs = spaces[si]["tabs"].array ?? []
+            for ti in tabs.indices {
+                var root = tabs[ti]["root"]
+                if retitle(&root) {
+                    tabs[ti]["root"] = root
+                    spaces[si]["tabs"] = .array(tabs)
+                    return with(spaces, in: value)
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func with(_ spaces: [JSON], in value: JSON) -> JSON {
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    /// Closes a space with all its tabs (`space.close`). Nil when it isn't there.
+    public static func removing(space id: String, in value: JSON) -> JSON? {
+        guard let spaces = value["spaces"].array, spaces.contains(where: { $0["id"].string == id }) else { return nil }
+        return with(spaces.filter { $0["id"].string != id }, in: value)
     }
 
     /// Closes a tab; its space closes with its last tab. Nil when it isn't there.

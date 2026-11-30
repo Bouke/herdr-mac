@@ -14,6 +14,8 @@ struct WindowKeys: NSViewRepresentable {
     let closeTab: () -> Void
     let newTab: () -> Void
     let newSpace: () -> Void
+    /// tab.rename, space.rename, pane.rename: name it in the sidebar.
+    let rename: (String) -> Void
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
@@ -22,6 +24,7 @@ struct WindowKeys: NSViewRepresentable {
         view.closeTab = closeTab
         view.newTab = newTab
         view.newSpace = newSpace
+        view.rename = rename
         view.selection = selection
     }
 
@@ -32,6 +35,7 @@ struct WindowKeys: NSViewRepresentable {
         var closeTab: (() -> Void)?
         var newTab: (() -> Void)?
         var newSpace: (() -> Void)?
+        var rename: ((String) -> Void)?
         var selection: String? { didSet { publish() } }
         private var monitor: Any?
         /// Keys whose press we took: their release is ours too, so the terminal (by then
@@ -78,6 +82,7 @@ struct WindowKeys: NSViewRepresentable {
                 case "space.new": newSpace?()
                 case "tab.close": closeTab?()
                 case "fullscreen.toggle": window.toggleFullScreen(nil)
+                case "tab.rename", "space.rename", "pane.rename": rename?(name)
                 case "app.quit": NSApp.terminate(nil)
                 case "app.hide": NSApp.hide(nil)
                 case "app.hide_others": NSApp.hideOtherApplications(nil)

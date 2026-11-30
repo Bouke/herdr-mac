@@ -39,6 +39,7 @@ struct HerdrMacApp: App {
             }
             FileCommands(store: store, look: look)
             NavigationCommands(look: look)
+            TabCommands(look: look)
         }
     }
 }

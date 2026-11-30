@@ -6,6 +6,19 @@ import HerdrCore
 // `herdr-mac-probe move <tab> <space> [index]` moves a tab as the sidebar would.
 let seconds = CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 3
 
+// `herdr-mac-probe closespace <space>`: closes it as the sidebar's Close Space does.
+@MainActor func closeSpace(_ id: String) async {
+    let store = HerdrStore()
+    store.start()
+    for _ in 0..<50 where !store.documentLoaded { try? await Task.sleep(for: .milliseconds(100)) }
+    guard let space = store.spaces.first(where: { $0.id == id }) else { print("no space \(id)"); return }
+    do {
+        try await store.closeSpace(id: id, terminals: space.tabs.flatMap(\.terminals))
+        try? await Task.sleep(for: .milliseconds(300))
+        print("closed; recent: \(store.recent.map(\.title))")
+    } catch { print("failed: \(error)") }
+}
+
 @MainActor func move(_ args: [String]) async {
     let store = HerdrStore()
     store.start()
@@ -41,4 +54,6 @@ let seconds = CommandLine.arguments.dropFirst().first.flatMap(Double.init) ?? 3
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "move", args.count >= 3 { await move(Array(args.dropFirst())) } else { await run() }
+if args.first == "move", args.count >= 3 { await move(Array(args.dropFirst())) }
+else if args.first == "closespace", args.count == 2 { await closeSpace(args[1]) }
+else { await run() }

@@ -114,7 +114,9 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   text (a Ghostty keybinding). A command herdr-mac can't carry out (a Herdr mod, splits)
   falls back to the default for that key, so ⌘W closes a tab where `keys.json` opens a mod
   for it. Keys match by the layout's character for the key, as in Herdr. The File and Go
-  menus show the key each command has now.
+  menus show the key each command has now. ⌘N and ⌘W being Herdr's (new space, close tab),
+  the File menu has its own New Window (⌥⌘N) and Close Window (⇧⌘W) in place of the
+  system's, as Safari has.
 - File → Open Recent: spaces that closed (their last tab closed or moved away, here or in
   herdr-app), as Herdr keeps them in `recent`; one opens again as a new space in its folder,
   with its name and a fresh shell. herdr-mac's own list (Herdr's is per screen, in its

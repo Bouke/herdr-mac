@@ -26,7 +26,7 @@ struct HerdrMacApp: App {
         // One fixed view type: SwiftUI remembers the window's place (frame autosave) under a
         // name made from this type, so modifiers stay inside MainWindow, or every change to
         // them would start a new name and forget where the window was.
-        WindowGroup("Herdr") {
+        WindowGroup("Herdr", id: "main") {
             MainWindow(store: store, look: look, mods: mods, places: places)
         }
         .defaultSize(width: 1280, height: 800)
@@ -70,9 +70,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         // No AppKit window tabs: they'd add their own ⌃⇥ items; tabs here are Herdr's.
         NSWindow.allowsAutomaticWindowTabbing = false
-        // ⌘N and ⌘W are Herdr's here (new space, close tab): the system's New Window and
-        // Close move to ⌥⌘N and ⌘⇧W, as in Safari.
-        DispatchQueue.main.async { MainActor.assumeIsolated { FileCommands.moveSystemShortcuts() } }
         MainActor.assumeIsolated { ToolbarMenus.install() }
         DebugHarness.install()
         MainActor.assumeIsolated { Updater.shared.start() }

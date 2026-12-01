@@ -24,12 +24,14 @@ extension FocusedValues {
 /// (⌘W reaches WindowKeys first, which closes the tab the same way; the item shows the key.)
 struct FileCommands: Commands {
     @FocusedValue(\.windowActions) private var actions
+    @Environment(\.openWindow) private var openWindow
     let store: HerdrStore
     let look: Look
 
     var body: some Commands {
         let keys = KeyMap(look.keys)
-        CommandGroup(before: .newItem) {
+        // In place of the system's New Window (⌘N, which is Herdr's new space here).
+        CommandGroup(replacing: .newItem) {
             Button("New Tab") { actions?.newTab() }
                 .menuKey("tab.new", in: keys)
                 .disabled(actions == nil)
@@ -54,22 +56,14 @@ struct FileCommands: Commands {
                 .menuKey("tab.close", in: keys)
                 .disabled(actions == nil)
             Divider()
+            // As Safari's New Window (⌘N there) moves aside for its tabs: ⌥⌘N.
+            Button("New Window") { openWindow(id: "main") }
+                .keyboardShortcut("n", modifiers: [.command, .option])
         }
-    }
-
-    /// The system's own File items on ⌘N and ⌘W (New Window, Close) move to ⌥⌘N and ⌘⇧W,
-    /// as in Safari: the plain keys are Herdr's (new space, close tab).
-    /// SwiftUI drops their keys when ours take ⌘N/⌘W, so they're found by action and title.
-    @MainActor static func moveSystemShortcuts() {
-        let file = NSApp.mainMenu?.items.dropFirst().first?.submenu?.items ?? []
-        for item in file {
-            if item.action == #selector(NSWindow.performClose(_:)) {
-                item.keyEquivalent = "w"
-                item.keyEquivalentModifierMask = [.command, .shift]
-            } else if item.title.hasPrefix("New"), item.title.hasSuffix("Window") {
-                item.keyEquivalent = "n"
-                item.keyEquivalentModifierMask = [.command, .option]
-            }
+        // In place of the system's Close (⌘W, which closes a tab here): Safari's Close Window.
+        CommandGroup(replacing: .saveItem) {
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
         }
     }
 }

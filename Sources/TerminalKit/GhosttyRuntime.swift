@@ -77,7 +77,6 @@ public final class GhosttyRuntime {
         self.dark = dark
         guard let app, let config = makeConfig() else { return }
         ghostty_app_update_config(app, config)
-        ghostty_app_set_color_scheme(app, dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
         if let old = self.config { ghostty_config_free(old) }
         self.config = config
         NotificationCenter.default.post(name: Self.colorSchemeChanged, object: nil)
@@ -119,7 +118,11 @@ public final class GhosttyRuntime {
         guard let app = ghostty_app_new(&runtime, config) else { error = "ghostty_app_new failed"; return }
         self.app = app
         ghostty_app_set_focus(app, NSApp.isActive)
-        ghostty_app_set_color_scheme(app, dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
+        // No app-wide color scheme: our config already is this appearance's, and with one
+        // that differs from the default, a person's conditional Ghostty config (`theme =
+        // light:…,dark:…`) makes libghostty rebuild each new surface's config from the
+        // files, dropping the surface's command: it would run a login shell, not the
+        // terminal. Each surface still gets its scheme (GhosttySurfaceView).
         let center = NotificationCenter.default
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) } }

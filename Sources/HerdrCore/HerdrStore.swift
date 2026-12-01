@@ -8,16 +8,20 @@ public final class HerdrStore {
     public enum Connection: Equatable { case connecting, connected(version: String), failed(String) }
 
     public private(set) var connection: Connection = .connecting
-    public private(set) var terminals: [String: CoreTerminal] = [:]
+    public private(set) var terminals: [String: CoreTerminal] = [:] { didSet { mergeSpaces() } }
     /// Herdr's spaces and tabs: its document, plus tabs this app started that aren't in the
     /// document yet (shown at once, not after the round trip), plus labelled terminals no tab
-    /// holds until they're adopted.
-    public var spaces: [Space] {
+    /// holds until they're adopted. Kept, not worked out on each read: every sidebar row
+    /// reads it on every redraw.
+    public private(set) var spaces: [Space] = []
+    private var documentSpaces: [Space] = [] { didSet { mergeSpaces() } }
+    private var pendingTabs: [PendingTab] = [] { didSet { mergeSpaces() } }
+
+    private func mergeSpaces() {
         let placed = Set(documentSpaces.flatMap { $0.tabs.flatMap(\.terminals) })
-        return HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed))
+        let merged = HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed))
+        if merged != spaces { spaces = merged }
     }
-    private var documentSpaces: [Space] = []
-    private var pendingTabs: [PendingTab] = []
     public private(set) var documentVersion: Int = 0
     /// Herdr's document has been read (since connecting): spaces and tabs are in their order.
     public private(set) var documentLoaded = false

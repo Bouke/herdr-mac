@@ -528,13 +528,20 @@ enum ProgramIcons {
 
     /// A menu's 16-point image of a program's icon (`claude`); a one-color glyph as a
     /// template, so the menu colors it.
+    /// Made once: menus are built again on every redraw of the window.
     @MainActor static func menuImage(_ program: String) -> NSImage? {
-        let icon = cache[program] ?? load(program)
-        guard let icon, let copy = icon.image.copy() as? NSImage else { return nil }
-        copy.size = NSSize(width: 16, height: 16)
-        copy.isTemplate = icon.tinted
+        if let made = menuImages[program] { return made }
+        let icon: Icon?
+        if let hit = cache[program] { icon = hit } else { icon = load(program); cache[program] = icon }
+        let copy = icon.flatMap { $0.image.copy() as? NSImage }
+        if let copy, let icon {
+            copy.size = NSSize(width: 16, height: 16)
+            copy.isTemplate = icon.tinted
+        }
+        menuImages[program] = .some(copy)
         return copy
     }
+    @MainActor private static var menuImages: [String: NSImage?] = [:]
 }
 
 /// blocked > done > working > idle, as in Herdr.

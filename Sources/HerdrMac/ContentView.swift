@@ -80,23 +80,12 @@ struct ContentView: View {
                 }
             }
             // One glass pill, as Safari's buttons share one.
+            // Buttons without inputs from this view: given its closures, the toolbar was built
+            // again (menus and all) on every redraw of the window.
             ToolbarItem(placement: .primaryAction) {
                 ControlGroup {
-                    // ⌘T is the File menu's (New Tab). Held or right-clicked (ToolbarMenus), as
-                    // Safari's Back: a menu to start an agent in it instead.
-                    Menu {
-                        NewTabItems { newShell(in: selectedSpace, agent: $0) }
-                    } label: {
-                        Label("New Tab", systemImage: "plus")
-                    } primaryAction: {
-                        newShell()
-                    }
-                    .menuIndicator(.hidden)
-                    .help("New tab in this space (⌘T); hold for an agent")
-                    // At the trailing edge, next to the panel it shows (as Xcode's inspector button).
-                    Button("Mods", systemImage: "sidebar.right") { showMods.toggle() }
-                        .keyboardShortcut("i", modifiers: [.command, .option])
-                        .help("Show or hide the mod panel (your Herdr mods)")
+                    NewTabButton()
+                    ModsButton()
                 }
             }
         }
@@ -365,5 +354,34 @@ struct ContentView: View {
             do { selection = try await store.newShell(in: space, name: agent?.name ?? "", argv: agent.map { KnownAgents.argv($0) }) }
             catch { self.error = "\(error)" }
         }
+    }
+}
+
+/// The toolbar's +, for the window's own New Tab (as the File menu's). ⌘T is the File menu's.
+/// Held or right-clicked (ToolbarMenus), as Safari's Back: a menu to start an agent in it instead.
+struct NewTabButton: View {
+    @FocusedValue(\.windowActions) private var actions
+
+    var body: some View {
+        Menu {
+            NewTabItems { actions?.newTabWith($0) }
+        } label: {
+            Label("New Tab", systemImage: "plus")
+        } primaryAction: {
+            actions?.newTab()
+        }
+        .menuIndicator(.hidden)
+        .help("New tab in this space (⌘T); hold for an agent")
+    }
+}
+
+/// At the trailing edge, next to the panel it shows (as Xcode's inspector button).
+struct ModsButton: View {
+    @AppStorage("showMods") private var showMods = false
+
+    var body: some View {
+        Button("Mods", systemImage: "sidebar.right") { showMods.toggle() }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .help("Show or hide the mod panel (your Herdr mods)")
     }
 }

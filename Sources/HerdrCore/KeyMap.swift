@@ -133,6 +133,9 @@ public struct KeyMap: Equatable, Sendable {
 
     let user: [KeyCombo: KeyAction]
     let builtIn: [KeyCombo: KeyAction]
+    /// Every key, the person's first, each part in a stable order: what `combo(for:)` looks
+    /// through (menus ask on every redraw).
+    private let ordered: [KeyCombo]
 
     public init(_ keys: HerdrKeys = HerdrKeys()) {
         var user: [KeyCombo: KeyAction] = [:]
@@ -145,6 +148,8 @@ public struct KeyMap: Equatable, Sendable {
         self.builtIn = Dictionary(uniqueKeysWithValues: Self.defaults.compactMap { k, v in
             KeyCombo(k).flatMap { c in KeyAction(.string(v)).map { (c, $0) } }
         })
+        let sorted = { (keys: Dictionary<KeyCombo, KeyAction>.Keys) in keys.map { ($0.description, $0) }.sorted { $0.0 < $1.0 }.map(\.1) }
+        ordered = sorted(user.keys) + sorted(builtIn.keys)
     }
 
     public func action(for combo: KeyCombo) -> KeyAction? {
@@ -158,7 +163,6 @@ public struct KeyMap: Equatable, Sendable {
     /// The key that does `action` now, for a menu to show: the person's first (in a stable
     /// order), else herdr-mac's. Nil when no key does it.
     public func combo(for action: KeyAction) -> KeyCombo? {
-        let order = { (a: KeyCombo, b: KeyCombo) in a.description < b.description }
-        return (user.keys.sorted(by: order) + builtIn.keys.sorted(by: order)).first { self.action(for: $0) == action }
+        ordered.first { self.action(for: $0) == action }
     }
 }

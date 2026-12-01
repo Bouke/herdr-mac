@@ -382,10 +382,13 @@ import Testing
     #expect(!agents.contains { $0.id == "lazygit" }, "no run: not an agent")
 }
 
-@Test func anAgentRunsInTheShellThatStaysWhenItEnds() {
+@Test func anAgentRunsInTheShellThatStaysWhenItFails() {
     let agent = KnownAgent(id: "codex", name: "Codex", run: ["codex", "--no-daemon"])
     #expect(KnownAgents.argv(agent, shell: "/opt/homebrew/bin/fish")
-        == ["/opt/homebrew/bin/fish", "-l", "-i", "-c", "'codex' '--no-daemon'; exec '/opt/homebrew/bin/fish' -l -i"])
+        == ["/opt/homebrew/bin/fish", "-l", "-i", "-c", "'codex' '--no-daemon' || exec '/opt/homebrew/bin/fish' -l -i"])
+    // A shell whose flags and `||` we don't know: started from sh, ending in it.
+    #expect(KnownAgents.argv(agent, shell: "/opt/homebrew/bin/nu")
+        == ["/bin/sh", "-l", "-i", "-c", "'codex' '--no-daemon' || exec '/opt/homebrew/bin/nu'"])
     #expect(KnownAgents.check([agent]) == "command -v 'codex' >/dev/null 2>&1 && echo 'herdr-agent:codex'")
     #expect(KnownAgents.found(in: "path: /usr/bin\n\u{1b}]1337;CurrentDir=/x\u{07}herdr-agent:codex\nherdr-agent:claude") == ["codex", "claude"])
 }

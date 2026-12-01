@@ -101,7 +101,8 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   these with documented API.
 - New tab with an agent (`KnownAgents`): Herdr's list of agents with programs.json's over
   it, the ones the login shell finds (asked when the app comes forward). An agent runs in
-  that shell, which stays when it ends. The toolbar's + opens the list when held, from
+  that shell (sh for one whose flags and `||` aren't known, as Herdr does): `agent || exec
+  shell`, so its tab closes when it ends well and the shell stays when it fails. The toolbar's + opens the list when held, from
   SwiftUI, and when right-clicked, as Safari's Back: `ToolbarMenus` opens the menu SwiftUI
   put on the button's segment (a toolbar has no right-click of its own in SwiftUI; filled
   first, as SwiftUI leaves a new one empty after the view changes). Also File → New Tab

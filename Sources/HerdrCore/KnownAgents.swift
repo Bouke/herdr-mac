@@ -55,12 +55,12 @@ public enum KnownAgents {
         })
     }
 
-    /// The ones this Mac has, asked of the person's login shell (where they'll run, with its
-    /// PATH and, for bash and zsh, its functions).
+    /// The ones this Mac has, asked of the shell they'll run in (with its PATH and, for bash
+    /// and zsh, its functions).
     public static func installed(_ agents: [KnownAgent], shell: String = userShell) async -> [KnownAgent] {
         let found = await Task.detached { () -> Set<String> in
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: shell)
+            p.executableURL = URL(fileURLWithPath: launcher(shell))
             p.arguments = ["-l", "-i", "-c", check(agents)]
             let out = Pipe()
             p.standardOutput = out
@@ -74,10 +74,18 @@ public enum KnownAgents {
         return agents.filter { $0.run.first.map(found.contains) == true }
     }
 
-    /// What herdr-core runs for it: the agent in the person's login shell, which stays open
-    /// when the agent ends, as Herdr does.
+    /// What herdr-core runs for it: the agent in the person's login shell. Its tab closes when
+    /// the agent ends well, as it was started for the agent; when it fails, the person's shell
+    /// stays, to see why (as Terminal.app's "close if the shell exited cleanly").
     public static func argv(_ agent: KnownAgent, shell: String = userShell) -> [String] {
-        [shell, "-l", "-i", "-c", "\(Shell.line(agent.run)); exec \(Shell.quote(shell)) -l -i"]
+        let then = launcher(shell) == shell ? "\(Shell.quote(shell)) -l -i" : Shell.quote(shell)
+        return [launcher(shell), "-l", "-i", "-c", "\(Shell.line(agent.run)) || exec \(then)"]
+    }
+
+    /// The shell agents start in: the person's when it's one whose `-l -i -c` and `||` are
+    /// known (Herdr's list), else sh.
+    static func launcher(_ shell: String) -> String {
+        ["sh", "bash", "zsh", "dash", "ksh", "fish"].contains(URL(fileURLWithPath: shell).lastPathComponent) ? shell : "/bin/sh"
     }
 
     public static var userShell: String {

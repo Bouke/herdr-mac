@@ -26,7 +26,7 @@ open build/HerdrMac.app
 - ⌘T new tab, ⌘N new space (pick a folder), ⌘W close tab (asks while a program runs).
   Hold or right-click the toolbar's + (or File → New Tab With) for a tab with an agent:
   Claude Code, Codex and the others Herdr knows that your shell finds, plus any with a
-  `run` in programs.json.
+  `run` in programs.json. Its tab closes when the agent ends; if it fails, your shell stays.
   Drag a tab in the sidebar to reorder it or move it to another space (or below the last
   one, for a space of its own). Click the selected row's name, double-click it, or ⇧⌘I to
   rename a tab; a space by right-clicking it or ⌥⇧⌘I. Right-click a row or a space for

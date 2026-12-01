@@ -22,7 +22,7 @@ struct ModSlot: View {
                     }
                     .frame(maxHeight: place == .sidebar ? 120 : .infinity)
                 } else if let tree = instance.tree {
-                    let view = ModNodeView(node: tree, inherited: ModText(), theme: ModTheme(dark: look.dark),
+                    let view = ModNodeView(node: tree, inherited: ModText(), theme: ModTheme.current(dark: look.dark),
                                            stretch: true, parentRow: false, click: { instance.click($0) },
                                            input: { instance.input($0, $1, $2) })
                     if place == .sidebar {
@@ -98,15 +98,17 @@ struct ModPanel: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { ModPlacesMenu(showLog: $showLog) }
+            ToolbarItem(placement: .primaryAction) { ModPlacesMenu() }
         }
     }
 }
 
 /// Where each mod shows: Sidebar (bottom), Panel or hidden. Writes herdr-mac.json.
+/// Without inputs from the panel (it reads the log setting itself): given a binding, it was
+/// made again, mods list and all, on every redraw of the window.
 struct ModPlacesMenu: View {
     @Environment(ModPlaces.self) private var places
-    @Binding var showLog: Bool
+    @AppStorage("modPanel.showLog") private var showLog = false
 
     var body: some View {
         Menu {

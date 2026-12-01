@@ -43,7 +43,7 @@ struct Sidebar: View {
                 Section(isExpanded: expanded(space)) {
                     let rows = rows(of: space)
                     ForEach(rows, id: \.address) { row in
-                        TerminalRow(terminal: store.terminals[row.address]!, tab: row.tab, split: row.tab.terminals.count > 1,
+                        TerminalRow(terminal: store.model(row.address)!, tab: row.tab, split: row.tab.terminals.count > 1,
                                     renaming: $renaming, rename: rename, selected: selection == row.address)
                             .tag(row.address)
                             .id(row.address)
@@ -83,10 +83,10 @@ struct Sidebar: View {
                     }
                 }
             }
-            let loose = store.looseTerminals
+            let loose = store.looseAddresses.compactMap(store.model)
             if !loose.isEmpty {
                 Section("Other terminals") {
-                    ForEach(loose) { t in
+                    ForEach(loose, id: \.address) { t in
                         TerminalRow(terminal: t, tab: nil, split: false, renaming: $renaming, rename: rename).tag(t.address).id(t.address)
                     }
                 }
@@ -102,7 +102,7 @@ struct Sidebar: View {
         .background(ListRefusesFocus())
         .font(look.uiFont)
         .overlay {
-            if case .connected = store.connection, store.spaces.isEmpty, store.liveTerminals.isEmpty {
+            if case .connected = store.connection, store.spaces.isEmpty, store.liveAddresses.isEmpty {
                 ContentUnavailableView("No terminals", systemImage: "terminal")
             }
         }
@@ -126,7 +126,8 @@ extension Sidebar {
 
     /// A space's rows: each tab's live terminals, in order.
     func rows(of space: Space) -> [Row] {
-        space.tabs.flatMap { tab in tab.terminals.filter { store.terminals[$0]?.isLive == true }.map { Row(tab: tab, address: $0) } }
+        let live = Set(store.liveAddresses)
+        return space.tabs.flatMap { tab in tab.terminals.filter(live.contains).map { Row(tab: tab, address: $0) } }
     }
 
     /// A name typed in place (nil: cancelled). Empty: Herdr's own name again.
@@ -189,7 +190,7 @@ struct SpaceHeader: View {
                 RenameField(name: space.name, placeholder: store.displayName(space)) { rename(.space(space.id), $0) }
             } else {
                 Text(store.displayName(space))
-                StatusMark(state: store.state(of: space.tabs.flatMap(\.terminals)))
+                SpaceStatus(addresses: space.tabs.flatMap(\.terminals))
                     .imageScale(.small)
                 Spacer(minLength: 4)
                 // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
@@ -404,8 +405,19 @@ struct TabDrag: Codable, Transferable {
     static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: type) }
 }
 
+/// A space's state, the most urgent of its terminals': its own view, so a status change
+/// redraws the mark, not the header.
+struct SpaceStatus: View {
+    @Environment(HerdrStore.self) private var store
+    let addresses: [String]
+
+    var body: some View {
+        StatusMark(state: addresses.compactMap { store.model($0)?.shownState }.min())
+    }
+}
+
 struct TerminalRow: View {
-    let terminal: CoreTerminal
+    let terminal: TerminalModel
     let tab: SpaceTab?
     let split: Bool
     @Binding var renaming: Renaming?
@@ -465,11 +477,11 @@ struct TerminalRow: View {
 }
 
 struct ProgramIcon: View {
-    let terminal: CoreTerminal
+    let terminal: TerminalModel
 
     var body: some View {
         Group {
-            if let icon = ProgramIcons.icon(for: terminal) {
+            if let icon = ProgramIcons.icon(app: terminal.agentApp, program: terminal.isShell ? nil : terminal.program) {
                 Image(nsImage: icon.image)
                     .renderingMode(icon.tinted ? .template : .original)
                     .resizable().scaledToFit()
@@ -503,11 +515,12 @@ enum ProgramIcons {
 
     @MainActor private static var cache: [String: Icon?] = [:]
 
-    @MainActor static func icon(for t: CoreTerminal) -> Icon? {
+    /// `program`: what runs, unless it's a shell.
+    @MainActor static func icon(app: String?, program: String?) -> Icon? {
         // An agent's own name first (claude-code → claude-code.svg, claude.svg), then what runs.
         var names: [String] = []
-        if let app = t.agentApp { names += [app, String(app.split(separator: "-").first ?? "")] }
-        if let program = t.program, !t.isShell { names.append(program) }
+        if let app { names += [app, String(app.split(separator: "-").first ?? "")] }
+        if let program { names.append(program) }
         for name in names where !name.isEmpty {
             if let hit = cache[name] { if let hit { return hit }; continue }
             let icon = load(name)

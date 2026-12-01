@@ -9,6 +9,21 @@ struct ModTheme {
     let dark: Bool
     let colors: [String: String]
 
+    /// Worked out once per appearance (every mod render asks), and again when the system's
+    /// colors change (another accent color).
+    @MainActor static func current(dark: Bool) -> ModTheme {
+        _ = invalidate
+        if let made = made[dark] { return made }
+        let theme = ModTheme(dark: dark)
+        made[dark] = theme
+        return theme
+    }
+    @MainActor private static var made: [Bool: ModTheme] = [:]
+    @MainActor private static let invalidate: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
+        MainActor.assumeIsolated { made = [:] }
+    }
+
     init(dark: Bool) {
         self.dark = dark
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!

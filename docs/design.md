@@ -65,8 +65,12 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 - libghostty draws on its own thread but puts each new frame on screen from the main thread
   (the layer's IOSurface). A main thread a few frames late let it draw on into the surface
   still shown, which tore the picture; so nothing animates through SwiftUI for long (the
-  working agent's spinner is an `NSProgressIndicator`, which animates on its own thread).
-  The debug harness's `lagwatch` measures how late the main thread is.
+  working agent's spinner is an `NSProgressIndicator`, which animates on its own thread),
+  and a change in one terminal redraws only what shows it: views read a `TerminalModel` per
+  terminal (each fact observed on its own) and `liveAddresses`, not the store's
+  `terminals`; the window's toolbar is a modifier of its own (`WindowToolbar`), so it isn't
+  made again with the window. The debug harness's `lagwatch` and `lagstart`/`mark`/`lagstop`
+  measure how late the main thread is.
 - Links: `TerminalLinks` takes Ghostty's open-URL action. A path is looked up from the
   terminal's folder (herdr-core's cwd); a missing file beeps. Everything goes through
   Ghostty's own untrusted-URL policy (`UntrustedURL`, MIT): web and mail open, other apps'

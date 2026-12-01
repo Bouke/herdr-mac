@@ -8,7 +8,24 @@ public final class HerdrStore {
     public enum Connection: Equatable { case connecting, connected(version: String), failed(String) }
 
     public private(set) var connection: Connection = .connecting
-    public private(set) var terminals: [String: CoreTerminal] = [:] { didSet { mergeSpaces() } }
+    /// Every terminal as herdr-core reports it. Views read `model(_:)` and `liveAddresses`
+    /// instead: this changes with anything in any terminal.
+    public private(set) var terminals: [String: CoreTerminal] = [:] { didSet { syncModels(); mergeSpaces() } }
+    @ObservationIgnored private var models: [String: TerminalModel] = [:]
+    /// The live terminals' addresses, oldest first. Changes when one starts or ends only.
+    public private(set) var liveAddresses: [String] = []
+
+    /// A terminal for views (`TerminalModel`), there for every terminal in `terminals`.
+    public func model(_ address: String) -> TerminalModel? { models[address] }
+
+    private func syncModels() {
+        for (address, t) in terminals {
+            if let model = models[address] { model.update(t) } else { models[address] = TerminalModel(t) }
+        }
+        for address in models.keys where terminals[address] == nil { models[address] = nil }
+        let live = liveTerminals.map(\.address)
+        if live != liveAddresses { liveAddresses = live }
+    }
     /// Herdr's spaces and tabs: its document, plus tabs this app started that aren't in the
     /// document yet (shown at once, not after the round trip), plus labelled terminals no tab
     /// holds until they're adopted. Kept, not worked out on each read: every sidebar row
@@ -160,6 +177,12 @@ public final class HerdrStore {
     }
 
     /// Live terminals no Herdr tab shows (sub-agents, terminals started elsewhere).
+    /// Live terminals no tab shows, oldest first.
+    public var looseAddresses: [String] {
+        let placed = Set(spaces.flatMap { $0.tabs.flatMap(\.terminals) })
+        return liveAddresses.filter { !placed.contains($0) }
+    }
+
     public var looseTerminals: [CoreTerminal] {
         let placed = Set(spaces.flatMap { $0.tabs.flatMap(\.terminals) })
         return liveTerminals.filter { !placed.contains($0.address) }

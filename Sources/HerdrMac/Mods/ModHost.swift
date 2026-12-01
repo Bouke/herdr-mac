@@ -70,7 +70,7 @@ final class ModHost {
         case "agents": .array(agentsJSON())
         case "terminals": .array((store?.liveTerminals ?? []).map(\.raw))
         case "focused": focusedJSON()
-        case "theme": ModTheme(dark: dark).json
+        case "theme": ModTheme.current(dark: dark).json
         case "settings": settingsJSON()
         case "layout": layoutJSON(mod: mod)
         case "props": [:]

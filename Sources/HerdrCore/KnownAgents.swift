@@ -43,7 +43,11 @@ public enum KnownAgents {
     /// The one running in `terminal`, by the name it reports itself under (`claude-code` is
     /// `claude`, as its icon is): started from a menu or typed in a shell alike.
     public static func running(in terminal: CoreTerminal, among agents: [KnownAgent]) -> KnownAgent? {
-        guard let app = terminal.agentApp else { return nil }
+        running(app: terminal.agentApp, among: agents)
+    }
+
+    public static func running(app: String?, among agents: [KnownAgent]) -> KnownAgent? {
+        guard let app else { return nil }
         let base = app.split(separator: "-").first.map(String.init)
         return agents.first { $0.id == app } ?? agents.first { $0.id == base }
     }

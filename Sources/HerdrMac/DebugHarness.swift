@@ -27,6 +27,19 @@ import TerminalKit
 ///     mainmenu File | mainmenu peek File              build that menu bar menu as opening it would (or not), log it
 ///     front                                           order the window front without taking the keyboard
 ///     lagwatch 15                                     for 15 s, how late the main thread runs what's queued for it
+///     lagstart | mark tab 3 | lagstop                 the worst main-thread delay per marked step in between
+/// Main-thread delays per marked step (lagstart … mark … lagstop).
+final class LagRun: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = "start"
+    private var worst: [(String, Double)] = [("start", 0)]
+    private var _stopped = false
+    var stopped: Bool { get { lock.withLock { _stopped } } set { lock.withLock { _stopped = newValue } } }
+    func mark(_ label: String) { lock.withLock { current = label; worst.append((label, 0)) } }
+    func add(_ ms: Double) { lock.withLock { if ms > worst[worst.count - 1].1 { worst[worst.count - 1].1 = ms } } }
+    var worstPerMark: [(String, Double)] { lock.withLock { worst } }
+}
+
 /// Main-thread delays, collected from another thread.
 final class LagLog: @unchecked Sendable {
     private let lock = NSLock()
@@ -51,6 +64,7 @@ enum DebugHarness {
     /// The sidebar's drop, as a drag ending between its rows performs it.
     @MainActor static var dropTab: ((_ tab: String, _ space: String, _ row: Int) -> Void)?
     @MainActor static var store: HerdrStore?
+    @MainActor private static var lagRun: LagRun?
     private nonisolated(unsafe) static var sources: [DispatchSourceSignal] = []
 
     static func install() {
@@ -274,6 +288,30 @@ enum DebugHarness {
             // Over other windows without taking the keyboard (drawn, so it can be captured).
             window?.orderFrontRegardless()
             delay = 0.5
+        case "lagstart":
+            // lagstart … lagstop: how late the main thread ran during the lines between, the
+            // worst per line (as `mark`s them), checked every 2 ms.
+            Self.lagRun = LagRun()
+            let run = Self.lagRun!
+            Thread.detachNewThread {
+                while !run.stopped {
+                    let sent = DispatchTime.now().uptimeNanoseconds
+                    let got = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { run.add(Double(DispatchTime.now().uptimeNanoseconds - sent) / 1e6); got.signal() }
+                    got.wait()
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+            }
+            delay = 0.3
+        case "lagstop":
+            guard let run = Self.lagRun else { finish("no lagstart"); return }
+            run.stopped = true
+            for (label, worst) in run.worstPerMark { log.append(String(format: "lag %@: %.0f ms", label, worst)) }
+            Self.lagRun = nil
+            delay = 0
+        case "mark":
+            Self.lagRun?.mark(arg)
+            delay = 0
         case "lagwatch":
             // lagwatch 15: for that many seconds, how late the main thread runs what's queued
             // for it (libghostty shows each new frame that way), checked every 2 ms.

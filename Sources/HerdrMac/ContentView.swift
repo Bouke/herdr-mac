@@ -67,35 +67,14 @@ struct ContentView: View {
         .onChange(of: updater.askToInstall) { _, ask in
             if ask { confirmingUpdate = true; updater.askToInstall = false }
         }
-        .toolbar {
-            if updater.available != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Update", systemImage: updater.installing ? "hourglass" : "arrow.down.circle.fill") { confirmingUpdate = true }
-                        .help("HerdrMac \(updater.available?.version ?? "") is available")
-                        .disabled(updater.installing)
-                        // In the person's accent colour (System Settings → Appearance), as
-                        // macOS marks the one action that wants attention.
-                        .labelStyle(.titleAndIcon)
-                        .buttonStyle(.glassProminent)
-                }
-            }
-            // One glass pill, as Safari's buttons share one.
-            // Buttons without inputs from this view: given its closures, the toolbar was built
-            // again (menus and all) on every redraw of the window.
-            ToolbarItem(placement: .primaryAction) {
-                ControlGroup {
-                    NewTabButton()
-                    ModsButton()
-                }
-            }
-        }
+        .modifier(WindowToolbar(confirmingUpdate: $confirmingUpdate))
         .alert("Something went wrong", isPresented: .constant(error != nil), presenting: error) { _ in
             Button("OK") { error = nil }
         } message: { Text($0) }
         .onChange(of: store.spaces) { selectFirstIfNeeded() }
         .onChange(of: store.documentLoaded) { selectFirstIfNeeded() }
         // The shown terminal ended (ctrl+D, exit, killed): on, as ⌘W does.
-        .onChange(of: store.terminals) { selectFirstIfNeeded() }
+        .onChange(of: store.liveAddresses) { selectFirstIfNeeded() }
         // Looking at a finished agent marks it seen, as in Herdr: on selecting it, when it
         // finishes while shown, and when the app comes forward with it shown.
         .onChange(of: selectedTerminal?.needsSeen) { markSelectedSeen() }
@@ -213,7 +192,7 @@ struct ContentView: View {
         case .connecting:
             ProgressView("Connecting to herdr-core…")
         case .connected:
-            if let address = selection, let terminal = store.terminals[address], terminal.isLive, let hc = store.hcPath {
+            if let address = selection, store.liveAddresses.contains(address), let terminal = store.model(address), let hc = store.hcPath {
                 if detached.contains(address) {
                     ContentUnavailableView {
                         Label("Detached from \(terminal.displayName)", systemImage: "rectangle.portrait.and.arrow.right")
@@ -257,7 +236,8 @@ struct ContentView: View {
         #endif
     }
 
-    private var selectedTerminal: CoreTerminal? { selection.flatMap { store.terminals[$0] } }
+    /// The shown terminal, as views read it (its own facts, not every terminal's).
+    private var selectedTerminal: TerminalModel? { selection.flatMap(store.model) }
 
     private var selectedSpace: Space? {
         guard let selection else { return store.spaces.first }
@@ -312,8 +292,8 @@ struct ContentView: View {
     /// As Herdr: every tab's terminals stay attached (only the shown one draws), so switching
     /// is instant and a program's images survive; plus the shown one, wherever it is.
     private func kept(_ shown: String) -> [String] {
-        let inTabs = store.spaces.flatMap { $0.tabs.flatMap(\.terminals) }
-            .filter { store.terminals[$0]?.isLive == true && !detached.contains($0) }
+        let live = Set(store.liveAddresses)
+        let inTabs = store.spaces.flatMap { $0.tabs.flatMap(\.terminals) }.filter { live.contains($0) && !detached.contains($0) }
         return Set(inTabs + [shown]).sorted() // stable order: views keep their place in the stack
     }
 
@@ -350,7 +330,7 @@ struct ContentView: View {
 
     /// The agent in the shown tab, if one runs there.
     private var shownAgent: KnownAgent? {
-        selectedTerminal.flatMap { KnownAgents.running(in: $0, among: installedAgents.agents) }
+        KnownAgents.running(app: selectedTerminal?.agentApp, among: installedAgents.agents)
     }
     @State private var installedAgents = InstalledAgents.shared
 
@@ -384,6 +364,38 @@ struct ContentView: View {
                 }
             }
             catch { self.error = "\(error)" }
+        }
+    }
+}
+
+/// The window's toolbar, apart from ContentView: as its `.toolbar` there, it was made again
+/// (menus and all) every time ContentView was, on each change in any terminal (an agent
+/// starting to work), holding the main thread for 100 ms and more. Here it depends on
+/// nothing but the updater.
+struct WindowToolbar: ViewModifier {
+    @Binding var confirmingUpdate: Bool
+    private let updater = Updater.shared
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if updater.available != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Update", systemImage: updater.installing ? "hourglass" : "arrow.down.circle.fill") { confirmingUpdate = true }
+                        .help("HerdrMac \(updater.available?.version ?? "") is available")
+                        .disabled(updater.installing)
+                        // In the person's accent colour (System Settings → Appearance), as
+                        // macOS marks the one action that wants attention.
+                        .labelStyle(.titleAndIcon)
+                        .buttonStyle(.glassProminent)
+                }
+            }
+            // One glass pill, as Safari's buttons share one.
+            ToolbarItem(placement: .primaryAction) {
+                ControlGroup {
+                    NewTabButton()
+                    ModsButton()
+                }
+            }
         }
     }
 }

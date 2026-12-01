@@ -551,19 +551,36 @@ struct StatusMark: View {
     var body: some View {
         switch state {
         case .blocked:
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                .symbolEffect(.pulse, options: .repeat(.continuous))
-                .help("Needs you")
+            // Still, as Mac badges are: the notification and the Dock call for attention.
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).help("Needs you")
         case .done:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Done")
         case .working:
-            Image(systemName: "circle.dotted").foregroundStyle(.blue)
-                .symbolEffect(.rotate, options: .repeat(.continuous))
-                .help("Working")
+            Spinner().help("Working")
         case .idle, nil:
             // Nothing to say: idle agents and plain shells stay quiet, as in Herdr.
             EmptyView()
         }
+    }
+}
+
+/// The Mac's own spinner. Not an animated SF Symbol: SwiftUI drew those again on the main
+/// thread every frame while an agent worked, and a busy main thread shows a terminal's new
+/// frame late, which tore it (libghostty draws on into the one still on screen).
+/// NSProgressIndicator animates on its own thread.
+private struct Spinner: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSProgressIndicator {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.usesThreadedAnimation = true
+        spinner.startAnimation(nil)
+        return spinner
+    }
+    func updateNSView(_ spinner: NSProgressIndicator, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSProgressIndicator, context: Context) -> CGSize? {
+        CGSize(width: 14, height: 14)
     }
 }
 

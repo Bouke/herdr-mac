@@ -62,6 +62,11 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 - `GhosttySurfaceView` (NSView + NSTextInputClient) is a reduced port of Ghostty's own
   `SurfaceView_AppKit.swift` (MIT): keyboard with IME, mouse, scroll, focus, size. While a
   program captures the mouse, ⌘ is passed as ⌘⇧ so ⌘-click still opens links.
+- libghostty draws on its own thread but puts each new frame on screen from the main thread
+  (the layer's IOSurface). A main thread a few frames late let it draw on into the surface
+  still shown, which tore the picture; so nothing animates through SwiftUI for long (the
+  working agent's spinner is an `NSProgressIndicator`, which animates on its own thread).
+  The debug harness's `lagwatch` measures how late the main thread is.
 - Links: `TerminalLinks` takes Ghostty's open-URL action. A path is looked up from the
   terminal's folder (herdr-core's cwd); a missing file beeps. Everything goes through
   Ghostty's own untrusted-URL policy (`UntrustedURL`, MIT): web and mail open, other apps'

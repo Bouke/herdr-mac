@@ -25,6 +25,16 @@ import TerminalKit
 ///     popmenu 1187 26                                 open the menu a right-click there opens, log it
 ///     holdmenu 1187 26                                press and hold the button there, log the menu it opens
 ///     mainmenu File | mainmenu peek File              build that menu bar menu as opening it would (or not), log it
+///     front                                           order the window front without taking the keyboard
+///     lagwatch 15                                     for 15 s, how late the main thread runs what's queued for it
+/// Main-thread delays, collected from another thread.
+final class LagLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [Double] = []
+    func add(_ ms: Double) { lock.withLock { all.append(ms) } }
+    var values: [Double] { lock.withLock { all } }
+}
+
 enum DebugHarness {
     /// A menu item as the log shows it: its title, key and modifiers.
     @MainActor static func describe(_ item: NSMenuItem) -> String {
@@ -260,6 +270,35 @@ enum DebugHarness {
             log.append("\(path[0]): \(top.items.map(describe))")
             for item in top.items { if let sub = item.submenu { log.append("  \(item.title): \(sub.items.map(describe))") } }
             delay = 0
+        case "front":
+            // Over other windows without taking the keyboard (drawn, so it can be captured).
+            window?.orderFrontRegardless()
+            delay = 0.5
+        case "lagwatch":
+            // lagwatch 15: for that many seconds, how late the main thread runs what's queued
+            // for it (libghostty shows each new frame that way), checked every 2 ms.
+            let seconds = Double(arg) ?? 10
+            let lags = LagLog()
+            Thread.detachNewThread {
+                let end = Date().addingTimeInterval(seconds)
+                while Date() < end {
+                    let sent = DispatchTime.now().uptimeNanoseconds
+                    let got = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { lags.add(Double(DispatchTime.now().uptimeNanoseconds - sent) / 1e6); got.signal() }
+                    got.wait()
+                    Thread.sleep(forTimeInterval: 0.002)
+                }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        let all = lags.values.sorted()
+                        func over(_ ms: Double) -> Int { all.filter { $0 > ms }.count }
+                        log.append(String(format: "lagwatch: %d checks, >8ms %d, >16ms %d, >33ms %d, >100ms %d, max %.0f ms",
+                                          all.count, over(8), over(16), over(33), over(100), all.last ?? 0))
+                        run(lines, at: i + 1)
+                    }
+                }
+            }
+            return
         case "popmenu":
             // popmenu x y: open the menu a right-click there opens, shoot its window, close it.
             let v = arg.split(separator: " ").compactMap { Double($0) }

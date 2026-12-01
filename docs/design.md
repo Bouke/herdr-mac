@@ -42,7 +42,8 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   that no tab of the document holds shows in that tab anyway, as Herdr shows it, so tabs keep
   their space while herdr-app isn't running to adopt them. A `size` event is kept but not
   announced (it fires on every step of a window resize). Tabs started here show at once, before Herdr writes them into
-  its document (`PendingTab`).
+  its document (`PendingTab`), and are selected as herdr-core's event for them comes in; their
+  writes go one after the other, so tabs keep the order they were started in.
 - `Navigator`: tab/space/agent next, previous and N, as Herdr numbers them; next and previous
   tab and agent follow the sidebar across spaces, passing over folded ones. `NavMemory`
   remembers the terminal per tab and space and the order they were shown in (⌘W and a

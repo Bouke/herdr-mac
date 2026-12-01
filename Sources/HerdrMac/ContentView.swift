@@ -317,7 +317,7 @@ struct ContentView: View {
 
     private func newSpace(_ folder: String) {
         Task {
-            do { selection = try await store.newSpace(folder: folder) }
+            do { _ = try await store.newSpace(folder: folder) { show($0) } }
             catch { self.error = "Couldn't start the space: \(error)" }
         }
     }
@@ -336,7 +336,7 @@ struct ContentView: View {
 
     private func openRecent(_ space: RecentSpace) {
         Task {
-            do { selection = try await store.reopen(space) }
+            do { _ = try await store.reopen(space) { show($0) } }
             catch { self.error = "Couldn't open the space: \(error)" }
         }
     }
@@ -348,10 +348,22 @@ struct ContentView: View {
 
     private func newShell() { newShell(in: selectedSpace) }
 
+    /// Shows a terminal just started, into the way back at once: ⌘T pressed quickly can
+    /// select two before the window redraws, and onChange(of: selection) sees the last only
+    /// (closing them one by one then skipped one).
+    private func show(_ address: String) {
+        selection = address
+        memory.note(address, in: store.navGroups)
+    }
+
     /// `agent`: started in it (in the person's shell, named after it); nil: a shell.
     private func newShell(in space: Space?, agent: KnownAgent? = nil) {
         Task {
-            do { selection = try await store.newShell(in: space, name: agent?.name ?? "", argv: agent.map { KnownAgents.argv($0) }) }
+            do {
+                _ = try await store.newShell(in: space, name: agent?.name ?? "", argv: agent.map { KnownAgents.argv($0) }) {
+                    show($0)
+                }
+            }
             catch { self.error = "\(error)" }
         }
     }

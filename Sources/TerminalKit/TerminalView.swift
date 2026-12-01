@@ -46,6 +46,7 @@ public struct TerminalView: NSViewRepresentable {
         view.onClose = onDetach
         view.workingDirectory = cwd
         view.setVisible(active)
+        view.wantsKeyboard = active && keyboard
         return view
     }
 
@@ -54,9 +55,7 @@ public struct TerminalView: NSViewRepresentable {
         view.workingDirectory = cwd
         view.setVisible(active)
         // Shown again: it gets the keyboard (and so, through the relay, the size).
-        if active, keyboard, view.window?.firstResponder !== view {
-            DispatchQueue.main.async { if view.window?.firstResponder !== view { view.window?.makeFirstResponder(view) } }
-        }
+        view.wantsKeyboard = active && keyboard
     }
 
     public static func dismantleNSView(_ view: GhosttySurfaceView, coordinator: ()) {

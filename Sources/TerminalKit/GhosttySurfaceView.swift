@@ -131,12 +131,27 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
 
     private var keyObservers: [NSObjectProtocol] = []
 
+    /// The one that should have the keyboard (the shown terminal): taken as soon as it's in a
+    /// window. A new tab is selected before its view is in the window, and asking then
+    /// went nowhere: ctrl+D after ⌘T reached no terminal.
+    public var wantsKeyboard = false {
+        didSet { if wantsKeyboard { takeKeyboard() } }
+    }
+
+    private func takeKeyboard() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.wantsKeyboard, let window = self.window, window.firstResponder !== self else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateScale()
         keyObservers.forEach(NotificationCenter.default.removeObserver)
         keyObservers = []
         guard let window else { return }
+        if wantsKeyboard { takeKeyboard() }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                 // Becoming key races with the responder settling: look on the next turn.

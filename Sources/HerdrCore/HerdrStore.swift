@@ -27,6 +27,14 @@ public final class HerdrStore {
     public private(set) var documentLoaded = false
     /// Spaces that closed, newest first (File → Open Recent), kept between launches.
     public private(set) var recent: [RecentSpace] = RecentSpace.load()
+    /// Tabs being started here: their terminal is in the core before it's in the document,
+    /// and it's newShell's to write there, not reconcile's to adopt.
+    @ObservationIgnored private var starting: Set<String> = []
+    /// Who to tell a started tab's terminal, by tab: as soon as herdr-core's event for it
+    /// arrives (with its row), not after the reply, which waits for that redraw.
+    @ObservationIgnored private var onStarted: [String: (String) -> Void] = [:]
+    /// The last new tab's write into Herdr's document: the next waits for it.
+    @ObservationIgnored private var tabWrites: Task<Void, Never>?
     @ObservationIgnored private var reconciling = false
     @ObservationIgnored private var reconcileAgain = false
 
@@ -107,7 +115,15 @@ public final class HerdrStore {
         case .data(let bytes):
             client.credit(channel: channel, bytes: bytes.count)
             let pushed = events.push(bytes)
-            if pushed.terminals { terminals = events.byAddress; reconcile() }
+            if pushed.terminals {
+                terminals = events.byAddress
+                if !onStarted.isEmpty {
+                    for t in terminals.values where t.isLive {
+                        if let tab = t.label("herdr.tab"), let tell = onStarted.removeValue(forKey: tab) { tell(t.address) }
+                    }
+                }
+                reconcile()
+            }
             if pushed.docs { Task { await reloadDocument(from: client) } }
         case .closed, .lost:
             fail("the event stream ended")
@@ -196,7 +212,9 @@ public final class HerdrStore {
     /// labels its terminals, and writes the tab into Herdr's document.
     /// `folder`: where the shell starts (default: where the space's last tab is).
     /// `argv`: what to run (an agent, `KnownAgents.argv`); nil: herdr-core's shell.
-    public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil) async throws -> String {
+    /// `started`: told the terminal's address as soon as it shows (before this returns).
+    public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil,
+                         started: ((String) -> Void)? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
         let cwd = folder ?? space.flatMap { s in s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } ?? s.folder }
             ?? FileManager.default.homeDirectoryForCurrentUser.path
@@ -205,28 +223,44 @@ public final class HerdrStore {
         let env: JSON = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"]
         var params: JSON = ["cwd": .string(cwd), "keep": true, "labels": labels, "env": env]
         if let argv { params["argv"] = .array(argv.map(JSON.string)) }
-        let result = try await client.call("terminal.run", params)
-        guard let address = result["address"].string else { throw HcError("terminal.run returned no address") }
+        starting.insert(tabID)
+        onStarted[tabID] = started
+        let result: JSON
+        do { result = try await client.call("terminal.run", params) } catch {
+            starting.remove(tabID); onStarted[tabID] = nil; throw error
+        }
+        guard let address = result["address"].string else {
+            starting.remove(tabID); onStarted[tabID] = nil; throw HcError("terminal.run returned no address")
+        }
         // Show it now: a provisional record until herdr-core's `created` event (the full
         // one) arrives, and a pending tab until Herdr writes it into its document.
         events.provisional(["address": .string(address), "state": "live", "cwd": .string(cwd), "labels": labels,
                             "created_ms": .number(Date().timeIntervalSince1970 * 1000)])
         terminals = events.byAddress
         pendingTabs.append(PendingTab(space: spaceID, folder: cwd, tab: SpaceTab(id: tabID, name: "", index: 0, terminals: [address])))
-        try await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, name: name, in: $0) }
+        onStarted.removeValue(forKey: tabID)?(address)
+        // Shown and selectable now; Herdr's document follows (reconcile adopts it if this fails),
+        // one tab after the other: ⌘T held starts many, and racing writes would put them in
+        // the order they won, not the order they were made.
+        let before = tabWrites
+        tabWrites = Task {
+            await before?.value
+            defer { starting.remove(tabID); reconcile() }
+            try? await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, name: name, in: $0) }
+        }
         return address
     }
 
     /// Starts a shell in `folder` in a new space (Herdr's `space.new`), named as Herdr names
     /// it: after the folder or its repo.
-    public func newSpace(folder: String, name: String = "") async throws -> String {
-        try await newShell(in: nil, folder: folder, name: name)
+    public func newSpace(folder: String, name: String = "", started: ((String) -> Void)? = nil) async throws -> String {
+        try await newShell(in: nil, folder: folder, name: name, started: started)
     }
 
     /// Opens a closed space again, as Herdr does from its recent spaces: a new space in its
     /// folder, with its name, and a fresh shell.
-    public func reopen(_ space: RecentSpace) async throws -> String {
-        let address = try await newSpace(folder: space.folder, name: space.name)
+    public func reopen(_ space: RecentSpace, started: ((String) -> Void)? = nil) async throws -> String {
+        let address = try await newSpace(folder: space.folder, name: space.name, started: started)
         setRecent(recent.filter { $0 != space })
         return address
     }
@@ -347,6 +381,7 @@ public final class HerdrStore {
             }
             for t in liveTerminals where !shown.contains(t.address) && !t.address.contains("/") {
                 guard let space = t.label("herdr.space"), !space.isEmpty else { continue }
+                if let started = t.label("herdr.tab"), starting.contains(started) { continue }
                 let tab = t.label("herdr.tab").flatMap { $0.isEmpty ? nil : $0 } ?? HerdrDocument.newId("tb")
                 if t.raw["keep"].bool != true {
                     _ = try? await client.call("terminal.keep", ["terminal": .string(t.address), "keep": true])

@@ -200,6 +200,16 @@ enum DebugHarness {
                 log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f  %@", i, r.minX, top - r.maxY, r.width, r.height, i < labels.count ? labels[i] : "?"))
             }
             delay = 0
+        case "badge": log.append("badge: \(NSApp.dockTile.badgeLabel ?? "nil")"); delay = 0
+        case "notifyauth":
+            // Whether macOS lets this app post notifications, and why not.
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+                UNUserNotificationCenter.current().getNotificationSettings { s in
+                    let line = "notifyauth: granted=\(granted) error=\(error.map { "\($0)" } ?? "nil") status=\(s.authorizationStatus.rawValue) sound=\(s.soundSetting.rawValue) badge=\(s.badgeSetting.rawValue)"
+                    DispatchQueue.main.async { MainActor.assumeIsolated { log.append(line) } }
+                }
+            }
+            delay = 2
         case "notifications":
             // What's in Notification Center from this app: id, title, subtitle, body.
             UNUserNotificationCenter.current().getDeliveredNotifications { list in

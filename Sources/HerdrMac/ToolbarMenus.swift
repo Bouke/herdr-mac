@@ -8,6 +8,14 @@ import AppKit
 enum ToolbarMenus {
     private static var monitor: Any?
 
+    /// AppKit shows the key of an item in the toolbar's menu (Terminal's ⇧⌘T) only once
+    /// SwiftUI has filled the menu bar's File menu, which has the same item; SwiftUI fills
+    /// that when it opens. Filled at launch, so the key shows from the start.
+    static func showKeys() {
+        guard let file = NSApp.mainMenu?.items.dropFirst().first?.submenu else { return }
+        file.delegate?.menuNeedsUpdate?(file)
+    }
+
     static func install() {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
             MainActor.assumeIsolated { open(event) } ? nil : event

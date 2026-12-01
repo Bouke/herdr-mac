@@ -112,7 +112,8 @@ struct ContentView: View {
             if let address = note.object as? String, store.terminals[address]?.isLive == true { selection = address }
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
-        .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTab: newShell,
+        .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTabAgent: shownAgent,
+                                                           newTab: newTabLikeShown, newTerminal: newTerminal,
                                                            newTabWith: { newShell(in: selectedSpace, agent: $0) },
                                                            newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
                                                            openRecent: openRecent, rename: startRename))
@@ -123,7 +124,8 @@ struct ContentView: View {
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
         .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store; _ = InstalledAgents.shared }
         .background(WindowKeys(selection: selection, navigate: navigate, closeTab: { requestCloseTab() },
-                               newTab: newShell, newSpace: { pickingFolder = true }, rename: startRename))
+                               newTab: newTabLikeShown, newTerminal: newTerminal, newSpace: { pickingFolder = true },
+                               rename: startRename))
         .alert(closing?.space.map { "Close “\($0.name)”?" } ?? "Close this tab?",
                isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
                presenting: closing) { request in
@@ -346,7 +348,23 @@ struct ContentView: View {
                 newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) })
     }
 
-    private func newShell() { newShell(in: selectedSpace) }
+    /// The agent in the shown tab, if one runs there.
+    private var shownAgent: KnownAgent? {
+        selectedTerminal.flatMap { KnownAgents.running(in: $0, among: installedAgents.agents) }
+    }
+    @State private var installedAgents = InstalledAgents.shared
+
+    /// ⌘T: a tab like the one shown. Its agent again, where the space is (a fresh session of
+    /// the same work); else a terminal where the shown one is now.
+    private func newTabLikeShown() {
+        if let agent = shownAgent { newShell(in: selectedSpace, agent: agent) }
+        else { newTerminal() }
+    }
+
+    /// ⇧⌘T (Herdr's terminal.open): a terminal where the shown one is now.
+    private func newTerminal() {
+        newShell(in: selectedSpace, folder: selectedTerminal?.cwd)
+    }
 
     /// Shows a terminal just started, into the way back at once: ⌘T pressed quickly can
     /// select two before the window redraws, and onChange(of: selection) sees the last only
@@ -357,10 +375,11 @@ struct ContentView: View {
     }
 
     /// `agent`: started in it (in the person's shell, named after it); nil: a shell.
-    private func newShell(in space: Space?, agent: KnownAgent? = nil) {
+    private func newShell(in space: Space?, folder: String? = nil, agent: KnownAgent? = nil) {
         Task {
             do {
-                _ = try await store.newShell(in: space, name: agent?.name ?? "", argv: agent.map { KnownAgents.argv($0) }) {
+                _ = try await store.newShell(in: space, folder: folder, name: agent?.name ?? "",
+                                             argv: agent.map { KnownAgents.argv($0) }) {
                     show($0)
                 }
             }
@@ -373,10 +392,14 @@ struct ContentView: View {
 /// Held or right-clicked (ToolbarMenus), as Safari's Back: a menu to start an agent in it instead.
 struct NewTabButton: View {
     @FocusedValue(\.windowActions) private var actions
+    @Environment(Look.self) private var look
 
     var body: some View {
         Menu {
-            NewTabItems { actions?.newTabWith($0) }
+            // Its Terminal is ⇧⌘T's: where the shown terminal is.
+            NewTabItems(terminalKey: KeyMap(look.keys)) { agent in
+                if let agent { actions?.newTabWith(agent) } else { actions?.newTerminal() }
+            }
         } label: {
             Label("New Tab", systemImage: "plus")
         } primaryAction: {

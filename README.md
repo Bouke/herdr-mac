@@ -23,7 +23,9 @@ open build/HerdrMac.app
 
 - The sidebar lists Herdr's spaces and tabs with each agent's status; click one to work in
   it. Terminals stay alive in herdr-core when you switch or quit.
-- ⌘T new tab, ⌘N new space (pick a folder), ⌘W close tab (asks while a program runs).
+- ⌘T a new tab like the one you're in: from Claude a new Claude in the space's folder, from
+  a terminal a terminal where that one is now. ⇧⌘T always a terminal. ⌘N new space (pick a
+  folder), ⌘W close tab (asks while a program runs).
   Hold or right-click the toolbar's + (or File → New Tab With) for a tab with an agent:
   Claude Code, Codex and the others Herdr knows that your shell finds, plus any with a
   `run` in programs.json. Its tab closes when the agent ends; if it fails, your shell stays.

@@ -23,7 +23,14 @@ import TerminalKit
 ///     wait 300 | log label | shot name | where (the window's frame) | scheme light|dark
 ///     hit 1187 26                                     log the views under a point (from the top left; a list row: all its views)
 ///     popmenu 1187 26                                 open the menu a right-click there opens, log it
+///     holdmenu 1187 26                                press and hold the button there, log the menu it opens
+///     mainmenu File | mainmenu peek File              build that menu bar menu as opening it would (or not), log it
 enum DebugHarness {
+    /// A menu item as the log shows it: its title, key and modifiers.
+    @MainActor static func describe(_ item: NSMenuItem) -> String {
+        item.isSeparatorItem ? "---" : "\(item.title)\(item.keyEquivalent.isEmpty ? "" : " [\(item.keyEquivalentModifierMask.rawValue >> 17):\(item.keyEquivalent)]")\(item.isHidden ? "(hidden)" : "")"
+    }
+
     /// What the harness's window shows.
     @MainActor static var selection: String? { window.flatMap { Shown.byWindow[$0.windowNumber] } }
     /// Lines from inside the app (the key monitor...), shown by the `trace` script line.
@@ -204,6 +211,55 @@ enum DebugHarness {
             log.append("doc: " + (store?.spaces.map { "\($0.id.prefix(8))[\($0.tabs.map { String($0.id.prefix(8)) }.joined(separator: ","))]" }.joined(separator: " ") ?? "-"))
             delay = 0
         case "where": log.append("where: \(window.map { "\($0.frame)" } ?? "no window")"); delay = 0
+        case "holdmenu":
+            // holdmenu x y: press and hold the button there until its own menu opens (as a
+            // person holding it), log what that menu shows, close it.
+            let v = arg.split(separator: " ").compactMap { Double($0) }
+            guard v.count == 2, let frame = window?.contentView?.superview,
+                  let seg = frame.hitTest(NSPoint(x: v[0], y: frame.bounds.height - v[1])) as? NSSegmentedControl,
+                  let window = seg.window else { finish("no button at \(arg)"); return }
+            let at = seg.convert(NSPoint(x: 18, y: 18), to: nil)
+            let tracking = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                MainActor.assumeIsolated {
+                    guard let shown = note.object as? NSMenu else { return }
+                    log.append("opened \(shown === seg.menu(forSegment: 0) ? "the segment's menu" : "another menu"): \(shown.items.map(describe))")
+                }
+            }
+            let timer = Timer(timeInterval: 1.2, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    let menu = seg.menu(forSegment: 0)
+                    log.append("held menu: \(menu?.items.map(describe) ?? [])")
+                    menu?.cancelTracking()
+                    NotificationCenter.default.removeObserver(tracking)
+                    NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!, atStart: false)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            // Through the app, as a person's press comes (its monitors see it), to the button.
+            NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!, atStart: false)
+            delay = 2
+        case "mainmenu":
+            // mainmenu File: build that menu of the menu bar (and its submenus) as opening it
+            // would, and log its items.
+            // mainmenu peek File: log it as it is, without building it.
+            let peek = arg.hasPrefix("peek ")
+            let name = peek ? String(arg.dropFirst(5)) : arg
+            // mainmenu File > New Tab With: only that submenu.
+            let path = name.components(separatedBy: " > ")
+            guard let top = NSApp.mainMenu?.items.first(where: { $0.title == path[0] })?.submenu else { finish("no menu \(arg)"); return }
+            let menu = path.count > 1 ? top.items.first { $0.title == path[1] }?.submenu ?? top : top
+            func build(_ m: NSMenu) {
+                guard !peek else { return }
+                m.delegate?.menuNeedsUpdate?(m)
+                m.update()
+                for item in m.items { if let sub = item.submenu { build(sub) } }
+            }
+            build(menu)
+            log.append("\(path[0]): \(top.items.map(describe))")
+            for item in top.items { if let sub = item.submenu { log.append("  \(item.title): \(sub.items.map(describe))") } }
+            delay = 0
         case "popmenu":
             // popmenu x y: open the menu a right-click there opens, shoot its window, close it.
             let v = arg.split(separator: " ").compactMap { Double($0) }
@@ -240,7 +296,7 @@ enum DebugHarness {
                     for i in 0..<seg.segmentCount {
                         let menu = seg.menu(forSegment: i)
                         if let menu { menu.delegate?.menuNeedsUpdate?(menu) }
-                        log.append("  segment \(i): menu=\(menu.map { "\($0.items.map { $0.isSeparatorItem ? "---" : "\($0.title)\($0.isHidden ? "(hidden)" : "")\($0.image == nil ? "" : "+img")" })" } ?? "nil")")
+                        log.append("  segment \(i): menu=\(menu.map { "\($0.items.map { $0.isSeparatorItem ? "---" : "\($0.title)\($0.isHidden ? "(hidden)" : "")\($0.image == nil ? "" : "+img")\($0.keyEquivalent.isEmpty ? "" : " [\($0.keyEquivalentModifierMask.rawValue):\($0.keyEquivalent)]")" })" } ?? "nil")")
                     }
                     log.append("  bounds=\(seg.bounds) style=\(seg.segmentStyle.rawValue)")
                 }

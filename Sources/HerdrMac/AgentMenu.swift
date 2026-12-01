@@ -28,12 +28,16 @@ final class InstalledAgents {
 }
 
 /// The items of a New Tab menu: a shell (Terminal), then each agent this Mac has.
+/// `terminalKey`: the keys, to show Terminal's (⇧⌘T, `terminal.open`) where it starts what
+/// that key does (the File menu's and the toolbar's; a space's starts in that space).
 struct NewTabItems: View {
+    var terminalKey: KeyMap? = nil
     let start: (KnownAgent?) -> Void
     @State private var installed = InstalledAgents.shared
 
     var body: some View {
         Button { start(nil) } label: { Label("Terminal", systemImage: "terminal") }
+            .keyboardShortcut(terminalKey?.combo(for: .command("terminal.open", nil)).flatMap(KeyboardShortcut.init))
         if !installed.agents.isEmpty { Divider() }
         ForEach(installed.agents) { agent in
             Button { start(agent) } label: {

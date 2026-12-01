@@ -13,6 +13,7 @@ struct WindowKeys: NSViewRepresentable {
     /// ⌘W: close the current tab (as Herdr's own ⌘W), not the window.
     let closeTab: () -> Void
     let newTab: () -> Void
+    let newTerminal: () -> Void
     let newSpace: () -> Void
     /// tab.rename, space.rename, pane.rename: name it in the sidebar.
     let rename: (String) -> Void
@@ -23,6 +24,7 @@ struct WindowKeys: NSViewRepresentable {
         view.navigate = navigate
         view.closeTab = closeTab
         view.newTab = newTab
+        view.newTerminal = newTerminal
         view.newSpace = newSpace
         view.rename = rename
         view.selection = selection
@@ -34,6 +36,7 @@ struct WindowKeys: NSViewRepresentable {
         var navigate: ((Navigation) -> Void)?
         var closeTab: (() -> Void)?
         var newTab: (() -> Void)?
+        var newTerminal: (() -> Void)?
         var newSpace: (() -> Void)?
         var rename: ((String) -> Void)?
         var selection: String? { didSet { publish() } }
@@ -79,6 +82,7 @@ struct WindowKeys: NSViewRepresentable {
                 if let nav = action.navigation { navigate?(nav); return true }
                 switch name {
                 case "tab.new": newTab?()
+                case "terminal.open": newTerminal?()
                 case "space.new": newSpace?()
                 case "tab.close": closeTab?()
                 case "fullscreen.toggle": window.toggleFullScreen(nil)

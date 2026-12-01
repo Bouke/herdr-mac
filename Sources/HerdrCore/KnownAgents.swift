@@ -40,6 +40,14 @@ public enum KnownAgents {
             + own.keys.filter { !known.contains($0) }.sorted().compactMap { merged($0, over: nil) }
     }
 
+    /// The one running in `terminal`, by the name it reports itself under (`claude-code` is
+    /// `claude`, as its icon is): started from a menu or typed in a shell alike.
+    public static func running(in terminal: CoreTerminal, among agents: [KnownAgent]) -> KnownAgent? {
+        guard let app = terminal.agentApp else { return nil }
+        let base = app.split(separator: "-").first.map(String.init)
+        return agents.first { $0.id == app } ?? agents.first { $0.id == base }
+    }
+
     /// The shell script that prints which of `agents` the shell finds, a marked line each
     /// (a login shell's profile may print its own lines, and escapes, before them).
     static func check(_ agents: [KnownAgent]) -> String {

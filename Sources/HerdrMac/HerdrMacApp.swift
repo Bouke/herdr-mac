@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // No AppKit window tabs: they'd add their own ⌃⇥ items; tabs here are Herdr's.
         NSWindow.allowsAutomaticWindowTabbing = false
         MainActor.assumeIsolated { ToolbarMenus.install() }
+        DispatchQueue.main.async { MainActor.assumeIsolated { ToolbarMenus.showKeys() } }
         DebugHarness.install()
         MainActor.assumeIsolated { Updater.shared.start() }
         _ = MainActor.assumeIsolated { GhosttyRuntime.shared }

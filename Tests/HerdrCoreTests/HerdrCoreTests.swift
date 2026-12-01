@@ -397,3 +397,14 @@ import Testing
     let agents = [KnownAgent(id: "sh", name: "Sh", run: ["sh"]), KnownAgent(id: "nope", name: "Nope", run: ["no-such-program-herdr"])]
     #expect(await KnownAgents.installed(agents, shell: "/bin/zsh").map(\.id) == ["sh"])
 }
+
+@Test func theAgentInATerminalIsKnownByItsReport() {
+    let agents = [KnownAgent(id: "claude", name: "Claude Code", run: ["claude"]), KnownAgent(id: "codex", name: "Codex", run: ["codex"])]
+    func terminal(_ app: String?) -> CoreTerminal {
+        CoreTerminal(["address": "t1", "state": "live", "status": app.map { .object(["app": .string($0), "state": "idle"]) } ?? .null])
+    }
+    #expect(KnownAgents.running(in: terminal("claude-code"), among: agents)?.id == "claude")
+    #expect(KnownAgents.running(in: terminal("codex"), among: agents)?.id == "codex")
+    #expect(KnownAgents.running(in: terminal("pi"), among: agents) == nil)
+    #expect(KnownAgents.running(in: terminal(nil), among: agents) == nil)
+}

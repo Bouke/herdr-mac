@@ -210,13 +210,13 @@ public final class HerdrStore {
 
     /// Starts a shell in a new Herdr tab of `space` (a new space when nil), labelled as Herdr
     /// labels its terminals, and writes the tab into Herdr's document.
-    /// `folder`: where the shell starts (default: where the space's last tab is).
+    /// `folder`: where the shell starts (default: the space's folder, else where its last tab is).
     /// `argv`: what to run (an agent, `KnownAgents.argv`); nil: herdr-core's shell.
     /// `started`: told the terminal's address as soon as it shows (before this returns).
     public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil,
                          started: ((String) -> Void)? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
-        let cwd = folder ?? space.flatMap { s in s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } ?? s.folder }
+        let cwd = folder ?? space.flatMap { s in s.folder ?? s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } }
             ?? FileManager.default.homeDirectoryForCurrentUser.path
         let spaceID = space?.id ?? HerdrDocument.newId("sp"), tabID = HerdrDocument.newId("tb")
         let labels: JSON = ["herdr.space": .string(spaceID), "herdr.tab": .string(tabID)]

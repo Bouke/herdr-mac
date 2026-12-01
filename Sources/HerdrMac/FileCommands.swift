@@ -6,13 +6,16 @@ import SwiftUI
 /// `Navigate` (a closure can't be compared; SwiftUI would rebuild the menus endlessly).
 struct WindowActions: Equatable {
     let window: UUID
+    /// What New Tab (⌘T) starts now, for its title: the shown tab's agent, or nil (a terminal).
+    let newTabAgent: KnownAgent?
     let newTab: @MainActor () -> Void
+    let newTerminal: @MainActor () -> Void
     let newTabWith: @MainActor (KnownAgent?) -> Void
     let newSpace: @MainActor () -> Void
     let closeTab: @MainActor () -> Void
     let openRecent: @MainActor (RecentSpace) -> Void
     let rename: @MainActor (String) -> Void
-    static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window }
+    static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window && a.newTabAgent == b.newTabAgent }
 }
 
 extension FocusedValues {
@@ -32,11 +35,16 @@ struct FileCommands: Commands {
         let keys = KeyMap(look.keys)
         // In place of the system's New Window (⌘N, which is Herdr's new space here).
         CommandGroup(replacing: .newItem) {
-            Button("New Tab") { actions?.newTab() }
+            // A tab like the one shown: "New Claude Code Tab" in a Claude tab.
+            Button(actions?.newTabAgent.map { "New \($0.name) Tab" } ?? "New Tab") { actions?.newTab() }
                 .menuKey("tab.new", in: keys)
                 .disabled(actions == nil)
-            // As Terminal.app's New Tab with Profile.
-            Menu("New Tab With") { NewTabItems { actions?.newTabWith($0) } }
+            // As Terminal.app's New Tab with Profile; its Terminal is ⇧⌘T's.
+            Menu("New Tab With") {
+                NewTabItems(terminalKey: keys) { agent in
+                    if let agent { actions?.newTabWith(agent) } else { actions?.newTerminal() }
+                }
+            }
                 .disabled(actions == nil)
             Button("New Space…") { actions?.newSpace() }
                 .menuKey("space.new", in: keys)

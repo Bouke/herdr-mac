@@ -19,7 +19,15 @@ cp "$BIN" "$APP/Contents/MacOS/HerdrMac"
 cp "$(dirname "$BIN")/herdr-mac-attach" "$APP/Contents/MacOS/herdr-mac-attach"
 # The Liquid Glass icon (Icon Composer's Resources/AppIcon.icon): Assets.car for macOS 26,
 # plus the AppIcon.icns actool renders from it for older readers.
-xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx \
+# Debug builds (test copies) get a red one, to tell them from the real app in the Dock.
+ICON=Resources/AppIcon.icon
+if [ "$CONFIG" = debug ]; then
+  ICON="$(mktemp -d -t herdr-icon.XXXXXX)/AppIcon.icon"
+  cp -R Resources/AppIcon.icon "$ICON"
+  sed -i '' -e 's/srgb:0.56078,0.86275,0.35294,1.00000/srgb:0.98039,0.45098,0.40000,1.00000/' \
+            -e 's/srgb:0.09020,0.56078,0.32157,1.00000/srgb:0.72157,0.10980,0.14902,1.00000/' "$ICON/icon.json"
+fi
+xcrun actool "$ICON" --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx \
   --minimum-deployment-target 26.0 --output-partial-info-plist "$(mktemp -t actool.XXXXXX)" >/dev/null
 # Licenses travel with the app (Ghostty's MIT notice must accompany libghostty).
 cp LICENSE NOTICE "$APP/Contents/Resources/"

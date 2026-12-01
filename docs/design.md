@@ -95,9 +95,16 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   `NSTableView` behind it (not documented; a macOS update may break it): it refuses the
   keyboard (no accent flash on click), the header's + shows while the system shows its
   disclosure chevron (that button's `isHidden`, in the row view), a drag from it is noticed
-  for the drop zone, and the selected row is kept in view when
+  (by the drag pasteboard) for the drop zone, and the selected row is kept in view when
   the list resizes. An own `NSOutlineView` sidebar, as Mail's and the Finder's, would do
   these with documented API.
+- New tab with an agent (`KnownAgents`): Herdr's list of agents with programs.json's over
+  it, the ones the login shell finds (asked when the app comes forward). An agent runs in
+  that shell, which stays when it ends. The toolbar's + opens the list when held, from
+  SwiftUI, and when right-clicked, as Safari's Back: `ToolbarMenus` opens the menu SwiftUI
+  put on the button's segment (a toolbar has no right-click of its own in SwiftUI; filled
+  first, as SwiftUI leaves a new one empty after the view changes). Also File → New Tab
+  With and a space's context menu.
 - Keys (`KeyMap`, a per-window key monitor before the terminal and the menus): the
   person's `keys.json` (`global`, then `terminal`, which wins), then herdr-mac's own defaults
   for keys it doesn't name (Herdr's keys, and ⌘↩ full screen as in iTerm), then the key goes

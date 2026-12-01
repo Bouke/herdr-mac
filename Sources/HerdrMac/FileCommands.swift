@@ -7,6 +7,7 @@ import SwiftUI
 struct WindowActions: Equatable {
     let window: UUID
     let newTab: @MainActor () -> Void
+    let newTabWith: @MainActor (KnownAgent?) -> Void
     let newSpace: @MainActor () -> Void
     let closeTab: @MainActor () -> Void
     let openRecent: @MainActor (RecentSpace) -> Void
@@ -31,6 +32,9 @@ struct FileCommands: Commands {
         CommandGroup(before: .newItem) {
             Button("New Tab") { actions?.newTab() }
                 .menuKey("tab.new", in: keys)
+                .disabled(actions == nil)
+            // As Terminal.app's New Tab with Profile.
+            Menu("New Tab With") { NewTabItems { actions?.newTabWith($0) } }
                 .disabled(actions == nil)
             Button("New Space…") { actions?.newSpace() }
                 .menuKey("space.new", in: keys)

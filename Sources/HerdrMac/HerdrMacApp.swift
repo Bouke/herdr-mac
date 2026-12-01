@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // ⌘N and ⌘W are Herdr's here (new space, close tab): the system's New Window and
         // Close move to ⌥⌘N and ⌘⇧W, as in Safari.
         DispatchQueue.main.async { MainActor.assumeIsolated { FileCommands.moveSystemShortcuts() } }
+        MainActor.assumeIsolated { ToolbarMenus.install() }
         DebugHarness.install()
         MainActor.assumeIsolated { Updater.shared.start() }
         _ = MainActor.assumeIsolated { GhosttyRuntime.shared }

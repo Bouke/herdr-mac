@@ -15,7 +15,7 @@ struct Sidebar: View {
     @Binding var renaming: Renaming?
     /// A row's tab, closed as ⌘W closes the shown one (asking while a program runs).
     let closeTab: (String) -> Void
-    let newTab: (Space) -> Void
+    let newTab: (Space, KnownAgent?) -> Void
     let closeSpace: (Space) -> Void
 
     var body: some View {
@@ -175,7 +175,7 @@ struct SpaceHeader: View {
     let space: Space
     @Binding var renaming: Renaming?
     let rename: (Renaming, String?) -> Void
-    let newTab: (Space) -> Void
+    let newTab: (Space, KnownAgent?) -> Void
     let closeSpace: (Space) -> Void
     @State private var hovered = false
     /// For screenshots in tests: shown without hovering.
@@ -193,7 +193,9 @@ struct SpaceHeader: View {
                     .imageScale(.small)
                 Spacer(minLength: 4)
                 // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
-                Button { newTab(space) } label: {
+                // A plain button, as Mail's: a menu here would keep the pointer from the row,
+                // and the system's fold chevron wouldn't show. Agents: the header's menu.
+                Button { newTab(space, nil) } label: {
                     Image(systemName: "rectangle.badge.plus")
                         .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(.secondary)
@@ -213,7 +215,8 @@ struct SpaceHeader: View {
         .background(RowHover(hovered: $hovered))
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
-            Button("New Tab") { newTab(space) }
+            Button("New Tab") { newTab(space, nil) }
+            Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
             Button("Rename Space…") { renaming = .space(space.id) }
             Divider()
             Button("Close Space…") { closeSpace(space) }
@@ -521,6 +524,16 @@ enum ProgramIcons {
         let colors = svg.matches(of: #/fill="(#[0-9a-fA-F]{3,8}|url\([^)]*\))"/#).map { String($0.output.1).lowercased() }
         let ownColors = colors.contains { !["#fff", "#ffffff", "#000", "#000000"].contains($0) }
         return Icon(image: image, tinted: !ownColors)
+    }
+
+    /// A menu's 16-point image of a program's icon (`claude`); a one-color glyph as a
+    /// template, so the menu colors it.
+    @MainActor static func menuImage(_ program: String) -> NSImage? {
+        let icon = cache[program] ?? load(program)
+        guard let icon, let copy = icon.image.copy() as? NSImage else { return nil }
+        copy.size = NSSize(width: 16, height: 16)
+        copy.isTemplate = icon.tinted
+        return copy
     }
 }
 

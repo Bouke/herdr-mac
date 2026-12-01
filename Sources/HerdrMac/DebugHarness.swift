@@ -21,6 +21,8 @@ import TerminalKit
 ///     menu                                            log the Go menu's items
 ///     activate                                        bring the app forward (takes focus!)
 ///     wait 300 | log label | shot name | where (the window's frame) | scheme light|dark
+///     hit 1187 26                                     log the views under a point (from the top left; a list row: all its views)
+///     popmenu 1187 26                                 open the menu a right-click there opens, log it
 enum DebugHarness {
     /// What the harness's window shows.
     @MainActor static var selection: String? { window.flatMap { Shown.byWindow[$0.windowNumber] } }
@@ -202,6 +204,56 @@ enum DebugHarness {
             log.append("doc: " + (store?.spaces.map { "\($0.id.prefix(8))[\($0.tabs.map { String($0.id.prefix(8)) }.joined(separator: ","))]" }.joined(separator: " ") ?? "-"))
             delay = 0
         case "where": log.append("where: \(window.map { "\($0.frame)" } ?? "no window")"); delay = 0
+        case "popmenu":
+            // popmenu x y: open the menu a right-click there opens, shoot its window, close it.
+            let v = arg.split(separator: " ").compactMap { Double($0) }
+            guard v.count == 2, let frame = window?.contentView?.superview,
+                  let seg = frame.hitTest(NSPoint(x: v[0], y: frame.bounds.height - v[1])) as? NSSegmentedControl,
+                  let menu = seg.menu(forSegment: 0) else { finish("no menu at \(arg)"); return }
+            let timer = Timer(timeInterval: 0.8, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    for w in NSApp.windows where w.isVisible && "\(type(of: w))".contains("Menu") {
+                        log.append("menu window \(type(of: w)) \(w.frame)")
+                        log.append("open menu: " + menu.items.map { $0.isSeparatorItem ? "---" : "\($0.title)\($0.isHidden ? "(hidden)" : "")\($0.isSectionHeader ? "(header)" : "")\($0.isEnabled ? "" : "(disabled)")\($0.image == nil ? "" : "+img")" }.joined(separator: ", "))
+                        guard let view = w.contentView?.superview ?? w.contentView,
+                              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                        view.cacheDisplay(in: view.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: tmp.appendingPathComponent("herdr-mac-menu.png"))
+                    }
+                    menu.cancelTracking()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            let at = seg.convert(NSPoint(x: 18, y: 30), to: nil)
+            let event = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: 0,
+                                           windowNumber: seg.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            NSMenu.popUpContextMenu(menu, with: event, for: seg)
+            delay = 0
+        case "hit":
+            // hit x y: the views under that point (from the window's top left), innermost first.
+            let v = arg.split(separator: " ").compactMap { Double($0) }
+            guard v.count == 2, let frame = window?.contentView?.superview else { finish("bad hit: \(arg)"); return }
+            var view = frame.hitTest(NSPoint(x: v[0], y: frame.bounds.height - v[1]))
+            while let found = view {
+                log.append("hit: \(type(of: found)) id=\(found.accessibilityIdentifier()) label=\(found.accessibilityLabel() ?? "-")")
+                if let seg = found as? NSSegmentedControl {
+                    for i in 0..<seg.segmentCount {
+                        let menu = seg.menu(forSegment: i)
+                        if let menu { menu.delegate?.menuNeedsUpdate?(menu) }
+                        log.append("  segment \(i): menu=\(menu.map { "\($0.items.map { $0.isSeparatorItem ? "---" : "\($0.title)\($0.isHidden ? "(hidden)" : "")\($0.image == nil ? "" : "+img")" })" } ?? "nil")")
+                    }
+                    log.append("  bounds=\(seg.bounds) style=\(seg.segmentStyle.rawValue)")
+                }
+                if found is NSTableRowView {
+                    func dump(_ v: NSView, _ depth: Int) {
+                        log.append("  " + String(repeating: "  ", count: depth) + "\(type(of: v)) id=\(v.identifier?.rawValue ?? "-") hidden=\(v.isHidden) alpha=\(v.alphaValue) frame=\(v.frame)")
+                        for s in v.subviews { dump(s, depth + 1) }
+                    }
+                    dump(found, 0)
+                }
+                view = found.superview
+            }
+            delay = 0
         case "frame":
             // frame x y w h: move the window as a person would (autosave sees it).
             let v = arg.split(separator: " ").compactMap { Double($0) }

@@ -191,14 +191,17 @@ public final class HerdrStore {
     /// Starts a shell in a new Herdr tab of `space` (a new space when nil), labelled as Herdr
     /// labels its terminals, and writes the tab into Herdr's document.
     /// `folder`: where the shell starts (default: where the space's last tab is).
-    public func newShell(in space: Space?, folder: String? = nil, name: String = "") async throws -> String {
+    /// `argv`: what to run (an agent, `KnownAgents.argv`); nil: herdr-core's shell.
+    public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
         let cwd = folder ?? space.flatMap { s in s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } ?? s.folder }
             ?? FileManager.default.homeDirectoryForCurrentUser.path
         let spaceID = space?.id ?? HerdrDocument.newId("sp"), tabID = HerdrDocument.newId("tb")
         let labels: JSON = ["herdr.space": .string(spaceID), "herdr.tab": .string(tabID)]
         let env: JSON = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"]
-        let result = try await client.call("terminal.run", ["cwd": .string(cwd), "keep": true, "labels": labels, "env": env])
+        var params: JSON = ["cwd": .string(cwd), "keep": true, "labels": labels, "env": env]
+        if let argv { params["argv"] = .array(argv.map(JSON.string)) }
+        let result = try await client.call("terminal.run", params)
         guard let address = result["address"].string else { throw HcError("terminal.run returned no address") }
         // Show it now: a provisional record until herdr-core's `created` event (the full
         // one) arrives, and a pending tab until Herdr writes it into its document.

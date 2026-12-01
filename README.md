@@ -24,10 +24,13 @@ open build/HerdrMac.app
 - The sidebar lists Herdr's spaces and tabs with each agent's status; click one to work in
   it. Terminals stay alive in herdr-core when you switch or quit.
 - ⌘T new tab, ⌘N new space (pick a folder), ⌘W close tab (asks while a program runs).
+  Hold or right-click the toolbar's + (or File → New Tab With) for a tab with an agent:
+  Claude Code, Codex and the others Herdr knows that your shell finds, plus any with a
+  `run` in programs.json.
   Drag a tab in the sidebar to reorder it or move it to another space (or below the last
   one, for a space of its own). Click the selected row's name, double-click it, or ⇧⌘I to
   rename a tab; a space by right-clicking it or ⌥⇧⌘I. Right-click a row or a space for
-  Move To, Close Tab and Close Space; fold a space as in Mail. Closed spaces are under File → Open Recent, and the
+  Move To, New Tab With, Close Tab and Close Space; fold a space as in Mail. Closed spaces are under File → Open Recent, and the
   app opens on the terminal you left. herdr-app needn't run: herdr-mac keeps Herdr's spaces
   and tabs itself.
 - ctrl+tab / ⌘⇧] ⌘⇧[ next/previous tab, ⌘1…9 tab N, ⌘⌥] ⌘⌥[ next/previous space,

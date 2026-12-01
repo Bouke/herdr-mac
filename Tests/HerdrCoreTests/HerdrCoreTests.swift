@@ -372,3 +372,25 @@ import Testing
     #expect(UntrustedURL.fileURL("../a/./b", cwd: "/r/s").path == "/r/a/b")
     #expect(UntrustedURL.fileURL("~/x", cwd: "/r").path == NSHomeDirectory() + "/x")
 }
+
+@Test func agentsAreHerdrsWithProgramsJsonOverThem() throws {
+    let programs = try JSON.parse(Data(#"{"programs": {"claude": {"run": ["my-claude"]}, "codex": {"name": "Codex (work)"}, "mytool": {"name": "My Tool", "run": ["mytool", "--fast"]}, "lazygit": {"name": "Git"}}}"#.utf8))
+    let agents = KnownAgents.all(programs: programs)
+    #expect(agents.first == KnownAgent(id: "claude", name: "Claude Code", run: ["my-claude"]))
+    #expect(agents.first { $0.id == "codex" } == KnownAgent(id: "codex", name: "Codex (work)", run: ["codex", "--no-daemon"]))
+    #expect(agents.last == KnownAgent(id: "mytool", name: "My Tool", run: ["mytool", "--fast"]))
+    #expect(!agents.contains { $0.id == "lazygit" }, "no run: not an agent")
+}
+
+@Test func anAgentRunsInTheShellThatStaysWhenItEnds() {
+    let agent = KnownAgent(id: "codex", name: "Codex", run: ["codex", "--no-daemon"])
+    #expect(KnownAgents.argv(agent, shell: "/opt/homebrew/bin/fish")
+        == ["/opt/homebrew/bin/fish", "-l", "-i", "-c", "'codex' '--no-daemon'; exec '/opt/homebrew/bin/fish' -l -i"])
+    #expect(KnownAgents.check([agent]) == "command -v 'codex' >/dev/null 2>&1 && echo 'herdr-agent:codex'")
+    #expect(KnownAgents.found(in: "path: /usr/bin\n\u{1b}]1337;CurrentDir=/x\u{07}herdr-agent:codex\nherdr-agent:claude") == ["codex", "claude"])
+}
+
+@Test func installedAsksTheShell() async {
+    let agents = [KnownAgent(id: "sh", name: "Sh", run: ["sh"]), KnownAgent(id: "nope", name: "Nope", run: ["no-such-program-herdr"])]
+    #expect(await KnownAgents.installed(agents, shell: "/bin/zsh").map(\.id) == ["sh"])
+}

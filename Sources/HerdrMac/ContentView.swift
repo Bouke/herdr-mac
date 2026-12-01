@@ -79,15 +79,25 @@ struct ContentView: View {
                         .buttonStyle(.glassProminent)
                 }
             }
+            // One glass pill, as Safari's buttons share one.
             ToolbarItem(placement: .primaryAction) {
-                Button("Mods", systemImage: "sidebar.right") { showMods.toggle() }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
-                    .help("Show or hide the mod panel (your Herdr mods)")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                // ⌘T is the File menu's (New Tab).
-                Button("New Tab", systemImage: "plus") { newShell() }
-                    .help("New tab in this space (⌘T)")
+                ControlGroup {
+                    // ⌘T is the File menu's (New Tab). Held or right-clicked (ToolbarMenus), as
+                    // Safari's Back: a menu to start an agent in it instead.
+                    Menu {
+                        NewTabItems { newShell(in: selectedSpace, agent: $0) }
+                    } label: {
+                        Label("New Tab", systemImage: "plus")
+                    } primaryAction: {
+                        newShell()
+                    }
+                    .menuIndicator(.hidden)
+                    .help("New tab in this space (⌘T); hold for an agent")
+                    // At the trailing edge, next to the panel it shows (as Xcode's inspector button).
+                    Button("Mods", systemImage: "sidebar.right") { showMods.toggle() }
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                        .help("Show or hide the mod panel (your Herdr mods)")
+                }
             }
         }
         .alert("Something went wrong", isPresented: .constant(error != nil), presenting: error) { _ in
@@ -114,6 +124,7 @@ struct ContentView: View {
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTab: newShell,
+                                                           newTabWith: { newShell(in: selectedSpace, agent: $0) },
                                                            newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
                                                            openRecent: openRecent, rename: startRename))
         // New Space…: the native folder picker, starting next to the folder you're in.
@@ -121,7 +132,7 @@ struct ContentView: View {
             if case .success(let url) = result { newSpace(url.path) }
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
-        .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store }
+        .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store; _ = InstalledAgents.shared }
         .background(WindowKeys(selection: selection, navigate: navigate, closeTab: { requestCloseTab() },
                                newTab: newShell, newSpace: { pickingFolder = true }, rename: startRename))
         .alert(closing?.space.map { "Close “\($0.name)”?" } ?? "Close this tab?",
@@ -343,14 +354,15 @@ struct ContentView: View {
 
     private var sidebar: Sidebar {
         Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
-                newTab: { space in newShell(in: space) }, closeSpace: { space in requestCloseSpace(space) })
+                newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) })
     }
 
     private func newShell() { newShell(in: selectedSpace) }
 
-    private func newShell(in space: Space?) {
+    /// `agent`: started in it (in the person's shell, named after it); nil: a shell.
+    private func newShell(in space: Space?, agent: KnownAgent? = nil) {
         Task {
-            do { selection = try await store.newShell(in: space) }
+            do { selection = try await store.newShell(in: space, name: agent?.name ?? "", argv: agent.map { KnownAgents.argv($0) }) }
             catch { self.error = "\(error)" }
         }
     }

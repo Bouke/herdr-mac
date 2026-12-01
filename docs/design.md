@@ -116,7 +116,8 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   put on the button's segment (a toolbar has no right-click of its own in SwiftUI). It's filled
   first, as SwiftUI leaves a new one empty after the view changes. AppKit draws Terminal's
   ⇧⌘T there only once SwiftUI has filled the menu bar's File menu (which it does when that
-  opens), so `ToolbarMenus.showKeys` fills it at launch. ⌘T (`tab.new`) starts a
+  opens, and undoes when the window's actions change), so `ToolbarMenus` fills it on each
+  press of the button. ⌘T (`tab.new`) starts a
   tab like the shown one: the agent that reports itself there (`KnownAgents.running`) in the
   space's folder, else a terminal in the shown one's folder; ⇧⌘T (`terminal.open`) a
   terminal. Also File → New Tab

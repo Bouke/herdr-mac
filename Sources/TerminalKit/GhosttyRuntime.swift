@@ -62,7 +62,11 @@ public final class GhosttyRuntime {
         let herdr = Self.support.appendingPathComponent("ghostty-herdr-settings.conf")
         let themes = HerdrSettings.defaultURL.deletingLastPathComponent().appendingPathComponent("themes")
         // Herdr's keys.json `send:` bindings (⌥⌫ deletes a word...) after our `keybind = clear`.
-        let text = ([settings.ghosttyConfig(dark: dark, themesDir: themes)] + keys.ghosttyKeybinds()).joined(separator: "\n")
+        // Every surface is given its command; should libghostty ever fall back to the config's,
+        // it runs the relay's notice, never a login shell outside herdr-core. Loaded last, so
+        // no `command` in the person's Ghostty config replaces it.
+        let fallback = TerminalView.relay.map { ["command = \(Shell.quote($0)) --lost"] } ?? []
+        let text = ([settings.ghosttyConfig(dark: dark, themesDir: themes)] + keys.ghosttyKeybinds() + fallback).joined(separator: "\n")
         try? text.write(to: herdr, atomically: true, encoding: .utf8)
         ghostty_config_load_file(config, herdr.path)
         ghostty_config_finalize(config)

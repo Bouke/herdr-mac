@@ -86,6 +86,12 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   light/dark change or a focus), asked from the surface on its own pty, so herdr-core answers
   a program's color queries with them and tells it of light/dark changes (Claude Code's auto
   theme). It has no detach key.
+- A surface never falls back to a login shell: one there would run outside herdr-core and
+  end with the app. Our config's own `command` (loaded last) is `herdr-mac-attach --lost`,
+  which only says the tab couldn't attach; and the app sets no app-wide color scheme, which
+  with a conditional Ghostty config (`theme = light:…,dark:…`) made libghostty rebuild a new
+  surface's config and drop its command. The harness's `surfaces` checks every view runs a
+  relay or `hc attach`; test builds run it in both appearances (`scheme light|dark`).
 - As in Herdr, every tab's terminals stay attached (hidden ones don't draw, and AppKit treats
   them as hidden, so drops reach the shown one): switching shows one at once, and a
   program's images survive.

@@ -18,6 +18,19 @@ import HerdrCore
 
 setvbuf(stdout, nil, _IONBF, 0)
 var args = Array(CommandLine.arguments.dropFirst())
+
+// herdr-mac-attach --lost: what a surface runs when libghostty lost the command it was given
+// (Ghostty's `command`, set by HerdrMac). Never a working shell: what would be typed there
+// would run outside herdr-core and end with the app. Says so, and takes no input.
+if args == ["--lost"] {
+    var raw = termios()
+    if tcgetattr(STDIN_FILENO, &raw) == 0 { cfmakeraw(&raw); tcsetattr(STDIN_FILENO, TCSANOW, &raw) }
+    print("HerdrMac couldn't attach this tab to its terminal: nothing you type here runs.\r")
+    print("Its terminal is still running in herdr-core. Please report this.\r")
+    var byte: UInt8 = 0
+    while read(STDIN_FILENO, &byte, 1) > 0 {}
+    exit(0)
+}
 func option(_ name: String) -> String? {
     guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
     defer { args.removeSubrange(i...(i + 1)) }

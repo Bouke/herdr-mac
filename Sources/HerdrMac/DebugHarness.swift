@@ -200,6 +200,20 @@ enum DebugHarness {
                 log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f  %@", i, r.minX, top - r.maxY, r.width, r.height, i < labels.count ? labels[i] : "?"))
             }
             delay = 0
+        case "surfaces":
+            // What each terminal view runs: the relay or `hc attach`, never anything else.
+            let ps = Process(), out = Pipe()
+            ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+            ps.arguments = ["-axo", "ppid=,command="]
+            ps.standardOutput = out
+            try? ps.run()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let me = String(getpid())
+            let kids = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix(me + " ") && $0.contains("/usr/bin/login") }
+            let other = kids.filter { $0.contains("--lost") || !($0.contains("herdr-mac-attach") || $0.contains("' 'attach' ")) }
+            log.append("surfaces: \(kids.count - other.count) attached, \(other.count) other" + other.map { "\n  " + $0 }.joined())
+            delay = 0
         case "badge": log.append("badge: \(NSApp.dockTile.badgeLabel ?? "nil")"); delay = 0
         case "notifyauth":
             // Whether macOS lets this app post notifications, and why not.

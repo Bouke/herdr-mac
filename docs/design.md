@@ -93,8 +93,9 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   the terminal shown last, once Herdr's document is read.
 - SwiftUI's `List` doesn't offer all of that, so `Sidebar.swift` reaches into the
   `NSTableView` behind it (not documented; a macOS update may break it): it refuses the
-  keyboard (no accent flash on click), hover tracks the header's row view (as the chevron),
-  a drag from it is noticed for the drop zone, and the selected row is kept in view when
+  keyboard (no accent flash on click), the header's + shows while the system shows its
+  disclosure chevron (that button's `isHidden`, in the row view), a drag from it is noticed
+  for the drop zone, and the selected row is kept in view when
   the list resizes. An own `NSOutlineView` sidebar, as Mail's and the Finder's, would do
   these with documented API.
 - Keys (`KeyMap`, a per-window key monitor before the terminal and the menus): the

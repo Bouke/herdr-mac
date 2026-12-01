@@ -209,7 +209,7 @@ struct SpaceHeader: View {
         // Room around the name, as Mail's group headers have (the list's own is tight).
         .padding(.vertical, 5)
         .contentShape(Rectangle())
-        // Hovering the whole header row, as the system's chevron does (not only this content).
+        // Shown with the system's chevron.
         .background(RowHover(hovered: $hovered))
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
@@ -221,8 +221,9 @@ struct SpaceHeader: View {
     }
 }
 
-/// Whether the pointer is over the list row this view sits in (its NSTableRowView), the area
-/// the system shows a section's disclosure chevron for.
+/// Whether the system shows the disclosure chevron of the list row this view sits in: the
+/// header's other hover controls show with it, never one without the other. (Tracking the
+/// pointer ourselves disagreed with the system near the sidebar's edge.)
 struct RowHover: NSViewRepresentable {
     @Binding var hovered: Bool
 
@@ -235,27 +236,49 @@ struct RowHover: NSViewRepresentable {
     final class Tracker: NSView {
         var changed: ((Bool) -> Void)?
         private weak var row: NSView?
+        private weak var chevron: NSView?
         private var area: NSTrackingArea?
+        private var watch: NSKeyValueObservation?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             DispatchQueue.main.async { [weak self] in self?.attach() }
         }
 
-        /// Tracks the row it's in now (rows are reused as the list scrolls).
+        /// Follows the row it's in now (rows are reused as the list scrolls).
         func attach() {
             var v = superview
             while let s = v, !(s is NSTableRowView) { v = s.superview }
-            guard let row = v, row !== self.row else { return }
-            if let area, let old = self.row { old.removeTrackingArea(area) }
-            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
-            row.addTrackingArea(area)
-            self.row = row
-            self.area = area
+            guard let row = v else { return }
+            if row !== self.row {
+                if let area, let old = self.row { old.removeTrackingArea(area) }
+                // The chevron may come later than the row: look again when the pointer comes.
+                let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+                row.addTrackingArea(area)
+                self.row = row
+                self.area = area
+            }
+            let chevron = row.subviews.first { $0.identifier?.rawValue == "NSOutlineViewShowHideButtonKey" }
+            guard chevron !== self.chevron else { return }
+            self.chevron = chevron
+            watch = chevron?.observe(\.isHidden, options: [.new]) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.set(!view.isHidden, now: true) }
+            }
+            set(chevron.map { !$0.isHidden } ?? false, now: false)
         }
 
-        override func mouseEntered(with event: NSEvent) { changed?(true) }
-        override func mouseExited(with event: NSEvent) { changed?(false) }
+        override func mouseEntered(with event: NSEvent) { attach() }
+        override func mouseExited(with event: NSEvent) {}
+
+        private var shown = false
+        /// `now`: in the same pass as the chevron, so the + goes with it before the system
+        /// widens the header into the chevron's room. Else later: attach runs during the
+        /// list's own update.
+        private func set(_ value: Bool, now: Bool) {
+            guard value != shown else { return }
+            shown = value
+            if now { changed?(value) } else { DispatchQueue.main.async { [weak self] in self?.changed?(value) } }
+        }
 
         deinit { if let area, let row { row.removeTrackingArea(area) } }
     }

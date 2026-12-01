@@ -362,7 +362,8 @@ struct NewSpaceDrop: View {
 final class TabDragWatch {
     static let shared = TabDragWatch()
     var dragging = false
-    @ObservationIgnored weak var table: NSTableView?
+    /// Every window's sidebar list (a press in any of them may start a drag).
+    @ObservationIgnored private let tables = NSHashTable<NSTableView>.weakObjects()
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var timer: Timer?
 
@@ -373,9 +374,12 @@ final class TabDragWatch {
         }
     }
 
+    func watch(_ table: NSTableView) { tables.add(table) }
+
     private func pressed(_ event: NSEvent) {
-        guard let table, event.window === table.window,
-              table.bounds.contains(table.convert(event.locationInWindow, from: nil)) else { return }
+        guard tables.allObjects.contains(where: { table in
+            table.window === event.window && table.bounds.contains(table.convert(event.locationInWindow, from: nil))
+        }) else { return }
         let drags = NSPasteboard(name: .drag), count = drags.changeCount
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
@@ -605,7 +609,7 @@ private struct ListRefusesFocus: NSViewRepresentable {
                 guard let a = ancestor else { return }
                 if let table = Self.table(in: a) {
                     table.refusesFirstResponder = true
-                    TabDragWatch.shared.table = table
+                    TabDragWatch.shared.watch(table)
                     keepSelectionVisible(table)
                     if window?.firstResponder === table { window?.makeFirstResponder(nil) }
                     return

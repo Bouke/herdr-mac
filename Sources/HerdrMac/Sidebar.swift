@@ -211,7 +211,7 @@ struct SpaceHeader: View {
         .contentShape(Rectangle())
         // Hovering the whole header row, as the system's chevron does (not only this content).
         .background(RowHover(hovered: $hovered))
-        .onTapGesture(count: 2) { renaming = .space(space.id) }
+        // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
             Button("New Tab") { newTab(space) }
             Button("Rename Space…") { renaming = .space(space.id) }

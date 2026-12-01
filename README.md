@@ -25,9 +25,9 @@ open build/HerdrMac.app
   it. Terminals stay alive in herdr-core when you switch or quit.
 - ⌘T new tab, ⌘N new space (pick a folder), ⌘W close tab (asks while a program runs).
   Drag a tab in the sidebar to reorder it or move it to another space (or below the last
-  one, for a space of its own). Click the selected row's name, double-click a name, or ⇧⌘I
-  (⌥⇧⌘I for the space) to rename; right-click a row or a space for Move To, Close Tab and
-  Close Space; fold a space as in Mail. Closed spaces are under File → Open Recent, and the
+  one, for a space of its own). Click the selected row's name, double-click it, or ⇧⌘I to
+  rename a tab; a space by right-clicking it or ⌥⇧⌘I. Right-click a row or a space for
+  Move To, Close Tab and Close Space; fold a space as in Mail. Closed spaces are under File → Open Recent, and the
   app opens on the terminal you left. herdr-app needn't run: herdr-mac keeps Herdr's spaces
   and tabs itself.
 - ctrl+tab / ⌘⇧] ⌘⇧[ next/previous tab, ⌘1…9 tab N, ⌘⌥] ⌘⌥[ next/previous space,

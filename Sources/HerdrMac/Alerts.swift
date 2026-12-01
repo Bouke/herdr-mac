@@ -23,6 +23,9 @@ enum Shown {
 /// - a sound for "needs you" only, the system's, so System Settings → Notifications decides;
 /// - grouped by space (thread), for when grouping is on.
 /// Quiet while herdr-app runs: it alerts for the same agents.
+/// The Dock icon counts the agents waiting for the person or finished unseen (until they
+/// answer or look, here or in another client), and bounces once when one starts waiting
+/// while the app is behind.
 @MainActor
 final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
@@ -42,7 +45,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         self.store = store
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         // Coming to the app with an agent shown: that one has been looked at.
         activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { Alerts.shared.tidy() }
@@ -59,10 +62,14 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func check() {
-        guard let store, !store.terminals.isEmpty else { return }
+        guard let store else { return }
         let live = store.terminals.values.filter(\.isLive)
-        // Only terminals in a space ring; a sub-agent reports to its parent.
         let inSpaces = Set(store.spaces.flatMap { $0.tabs.flatMap(\.terminals) })
+        let news = live.filter { inSpaces.contains($0.address) && (Self.waits($0) || $0.needsSeen) }.count
+        let badge = news > 0 ? String(news) : nil
+        if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
+        guard !store.terminals.isEmpty else { return }
+        // Only terminals in a space ring; a sub-agent reports to its parent.
         defer { baseline = true }
         for t in live {
             let word = t.raw["status"]["state"].string, prev = last[t.address]
@@ -70,10 +77,16 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             // The states at launch are what the person left; only changes after that alert.
             guard baseline, word != prev, inSpaces.contains(t.address),
                   let kind = Attention.of(prev: prev, new: word, looking: Shown.isLookedAt(t.address)) else { continue }
+            if kind == .blocked { NSApp.requestUserAttention(.informationalRequest) }
             alert(t, kind)
         }
         last = last.filter { address, _ in live.contains { $0.address == address } }
         tidy()
+    }
+
+    /// Waiting for the person: asking (blocked) or stopped on an error.
+    static func waits(_ t: CoreTerminal) -> Bool {
+        t.agentState == .blocked || t.raw["status"]["state"].string == "error"
     }
 
     /// Takes away what's old news: a terminal that ended, an agent that works again or whose
@@ -83,8 +96,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         guard let store, !up.isEmpty else { return }
         let stale = up.filter { address in
             guard let t = store.terminals[address], t.isLive else { return true }
-            let waiting = t.agentState == .blocked || t.raw["status"]["state"].string == "error" || t.shownState == .done
-            return !waiting || Shown.isLookedAt(address)
+            return !(Self.waits(t) || t.shownState == .done) || Shown.isLookedAt(address)
         }
         guard !stale.isEmpty else { return }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: Array(stale))

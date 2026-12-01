@@ -146,6 +146,10 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   Settings decides), and taken away once it's old news (working again, looked at, marked
   seen in Herdr, ended), so persistent notifications and grouping off stay tidy. Clicked,
   it shows the terminal. Quiet while herdr-app runs, which alerts for the same agents.
+  The Dock icon counts the agents waiting (blocked or error) or finished unseen (done),
+  until answered or looked at here or in another client, and bounces once when one starts waiting while the app is behind. The
+  terminal bell makes no sound (as Ghostty's default): it bounces the Dock icon once, so the
+  notification is the only sound and System Settings governs it.
 - Updates: `scripts/publish.sh` puts the zip and a `version.json` (build, size, SHA-256,
   notes) in a synced folder named `herdr-mac`; the app finds it under
   `~/Library/CloudStorage/OneDrive-*`, offers newer builds in the toolbar, checks the zip and

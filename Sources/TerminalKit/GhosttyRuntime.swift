@@ -171,7 +171,9 @@ public final class GhosttyRuntime {
             DispatchQueue.main.async { NSCursor.setHiddenUntilMouseMoves(hidden) }
             return true
         case GHOSTTY_ACTION_RING_BELL:
-            NSSound.beep()
+            // As Ghostty: no sound, the Dock icon bounces once while the app is behind.
+            // Agents waiting for the person sound through their notification (Alerts).
+            DispatchQueue.main.async { _ = NSApp.requestUserAttention(.informationalRequest) }
             return true
         default:
             return false

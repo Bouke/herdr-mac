@@ -47,8 +47,10 @@ extension NavMemory {
 
 public enum Navigator {
     /// The terminal to select for `nav`, starting from `current`; nil when there's nowhere to go.
+    /// Next and previous tab or agent follow the sidebar, across spaces, passing over the
+    /// spaces folded away (`folded`, their ids) but the one you're in.
     public static func target(_ nav: Navigation, from current: String?, groups: [NavGroup],
-                              agents: Set<String>, memory: NavMemory) -> String? {
+                              agents: Set<String>, memory: NavMemory, folded: Set<String> = []) -> String? {
         // Select N counts as Herdr numbers them (and the sidebar labels them): every tab
         // and space, so one without a live terminal (a mod-only tab) keeps its number and
         // picking it does nothing. Next/previous skip those.
@@ -71,10 +73,14 @@ public enum Navigator {
         }
         func wrap(_ i: Int, _ n: Int) -> Int { ((i % n) + n) % n }
 
+        // The sidebar as it shows: unfolded spaces, and the one you're in.
+        let shown = groups.enumerated().filter { i, group in i == here?.0 || !folded.contains(group.id) }.map(\.element)
+
         switch nav {
         case .tabNext, .tabPrev:
-            let tabs = groups[g].tabs
-            guard let t = here?.1 else { return land(tab: tabs[0]) }
+            let tabs = shown.flatMap(\.tabs)
+            guard !tabs.isEmpty else { return nil }
+            guard let current, let t = tabs.firstIndex(where: { $0.terminals.contains(current) }) else { return land(tab: tabs[0]) }
             return land(tab: tabs[wrap(t + (nav == .tabNext ? 1 : -1), tabs.count)])
         case .tabSelect(let n):
             let tabs = all[hereAll?.0 ?? all.firstIndex(where: { $0.id == groups[0].id })!].tabs
@@ -87,7 +93,7 @@ public enum Navigator {
             guard n >= 1, n <= all.count else { return nil }
             return land(group: all[n - 1])
         case .agentNext, .agentPrev:
-            let order = groups.flatMap { $0.tabs.flatMap(\.terminals) }.filter(agents.contains)
+            let order = shown.flatMap { $0.tabs.flatMap(\.terminals) }.filter(agents.contains)
             guard !order.isEmpty else { return nil }
             guard let current, let i = order.firstIndex(of: current) else {
                 return nav == .agentNext ? order.first : order.last

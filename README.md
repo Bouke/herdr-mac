@@ -31,7 +31,8 @@ open build/HerdrMac.app
   app opens on the terminal you left. herdr-app needn't run: herdr-mac keeps Herdr's spaces
   and tabs itself.
 - ctrl+tab / ⌘⇧] ⌘⇧[ next/previous tab, ⌘1…9 tab N, ⌘⌥] ⌘⌥[ next/previous space,
-  ctrl+1…9 space N, ⌘] ⌘[ next/previous agent, ⌘↩ or ⌃⌘F full screen. Closing or ending
+  ctrl+1…9 space N, ⌘] ⌘[ next/previous agent, ⌘↩ or ⌃⌘F full screen. Next and previous
+  follow the sidebar, across spaces, passing over folded ones. Closing or ending
   a tab goes back to the one you came from. Your `keys.json` overrides any of them
   (`"cmd-t": "terminal"` gives ⌘T to the program).
 - An agent that needs you, or finishes while you look elsewhere, posts a notification with

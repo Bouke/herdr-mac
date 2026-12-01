@@ -7,6 +7,9 @@ struct ContentView: View {
     @Environment(Look.self) private var look
     @Environment(ModHost.self) private var mods
     @AppStorage("showMods") private var showMods = false
+    /// The spaces folded in the sidebar (Sidebar keeps them); next and previous pass them over.
+    @AppStorage("HerdrMac Collapsed Spaces") private var collapsedIDs = ""
+    private var folded: Set<String> { Set(collapsedIDs.split(separator: " ").map(String.init)) }
     @SceneStorage("selection") private var selection: String?
     @State private var detached: Set<String> = []
     @State private var attachGeneration = 0
@@ -153,12 +156,12 @@ struct ContentView: View {
         let busy = terminals.compactMap { store.terminals[$0] }.filter { !$0.isShell }
         let names = Array(Set(busy.map { $0.agentApp ?? $0.program ?? $0.address })).sorted().joined(separator: ", ")
         // Back to the terminal shown before this one; never having left it, the next tab in
-        // the space, else the previous, else another space.
+        // the sidebar, else the previous.
         let inTab = Set(terminals)
         // Another tab than the one shown: the shown one stays.
         let after = selection.map(inTab.contains) == false ? nil : memory.previous(excluding: inTab) { store.terminals[$0]?.isLive == true }
-            ?? [Navigation.tabNext, .tabPrev, .spaceNext].lazy.compactMap {
-                Navigator.target($0, from: target, groups: store.navGroups, agents: [], memory: memory)
+            ?? [Navigation.tabNext, .tabPrev].lazy.compactMap {
+                Navigator.target($0, from: target, groups: store.navGroups, agents: [], memory: memory, folded: folded)
             }.first { !inTab.contains($0) }
         let request = CloseRequest(tabID: tab?.id, terminals: terminals, busy: names, after: after)
         if busy.isEmpty { close(request) } else { closing = request }
@@ -192,7 +195,7 @@ struct ContentView: View {
     /// Runs a switching command (tab/space/agent next, previous, N) from the Go menu.
     private func navigate(_ nav: Navigation) {
         if let target = Navigator.target(nav, from: selection, groups: store.navGroups,
-                                         agents: store.agentAddresses, memory: memory) {
+                                         agents: store.agentAddresses, memory: memory, folded: folded) {
             selection = target
         }
     }

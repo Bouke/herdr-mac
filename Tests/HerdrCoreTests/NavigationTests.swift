@@ -11,12 +11,24 @@ private func go(_ nav: Navigation, _ from: String?, agents: Set<String> = [], me
     Navigator.target(nav, from: from, groups: groups, agents: agents, memory: memory)
 }
 
-@Test func tabsCycleWithinTheirSpace() {
+@Test func tabsFollowTheSidebarAcrossSpaces() {
     #expect(go(.tabNext, "t1") == "t2")
     #expect(go(.tabNext, "t3") == "t4")
-    #expect(go(.tabNext, "t4") == "t1")
-    #expect(go(.tabPrev, "t1") == "t4")
-    #expect(go(.tabNext, "t5") == "t5")
+    #expect(go(.tabNext, "t4") == "t5")
+    #expect(go(.tabNext, "t9") == "t1")
+    #expect(go(.tabPrev, "t1") == "t9")
+    #expect(go(.tabPrev, "t5") == "t4")
+}
+
+@Test func foldedSpacesArePassedOver() {
+    let go = { (nav: Navigation, from: String, agents: Set<String>) in
+        Navigator.target(nav, from: from, groups: groups, agents: agents, memory: NavMemory(), folded: ["sp2"])
+    }
+    #expect(go(.tabNext, "t4", []) == "t9")
+    #expect(go(.tabPrev, "t9", []) == "t4")
+    #expect(go(.agentNext, "t4", ["t4", "t5", "t9"]) == "t9")
+    // In a folded space (just picked there): on from where you are.
+    #expect(go(.tabNext, "t5", []) == "t9")
 }
 
 @Test func tabSelectCountsFromOneInTheCurrentSpace() {

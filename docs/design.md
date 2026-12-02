@@ -76,8 +76,8 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   `lagstart`/`mark`/`lagstop` measure how late the main thread is; `tearprobe` (with
   `scripts/tearpattern.py` in the shown terminal) counts frames drawn into the surface on
   screen, and `stall` makes the main thread late on purpose to check it.
-- `Hitches` notes, in every build, each run of the main run loop longer than 10 ms in
-  ~/Library/Logs/HerdrMac/hitches.log: how long, how much of it the main thread ran itself
+- `Hitches` notes, in every build, each run of the main run loop longer than 10 ms in the
+  system log (`log show --predicate 'subsystem == "herdr-mac"'`, or Console): how long, how much of it the main thread ran itself
   (little: it waited for a CPU or slept), what we changed since waking (`Hitches.changed`,
   the cause of a SwiftUI update) and which views were made again (`Hitches.rebuilt`, its
   effect). Two run loop observers and counters, no thread of its own: nothing while idle.

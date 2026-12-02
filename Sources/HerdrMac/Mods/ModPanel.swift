@@ -3,17 +3,19 @@ import SwiftUI
 
 /// One mod in one place of the window, with its own running copy (as Herdr runs one copy
 /// per block). Re-renders when what mods read changes, as Herdr does.
-struct ModSlot: View {
+struct ModSlot: View, Equatable {
     let mod: String
     let place: ModPlaces.Place
+
+    /// Made again only for another mod or place: what it draws it observes itself.
+    static func == (a: Self, b: Self) -> Bool { a.mod == b.mod && a.place == b.place }
     @Environment(HerdrStore.self) private var store
     @Environment(Look.self) private var look
     @Environment(ModHost.self) private var host
     @State private var instance: ModInstance?
-    @AppStorage("modPanel.showLog") private var showLog = false
+    private var prefs = Prefs.shared
     /// The panel is open (the inspector keeps its content while closed).
-    @AppStorage("showMods") private var showMods = false
-    private var shown: Bool { place != .panel || showMods }
+    private var shown: Bool { place != .panel || prefs.showMods }
 
     var body: some View {
         let _ = Hitches.rebuilt("ModSlot")
@@ -43,7 +45,7 @@ struct ModSlot: View {
                 } else {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                 }
-                if showLog && place == .panel {
+                if prefs.panelShowsLog && place == .panel {
                     Divider()
                     ScrollView {
                         Text(instance.log.suffix(50).joined(separator: "\n")).font(.system(size: 10, design: .monospaced))
@@ -76,16 +78,15 @@ struct ModSlot: View {
 /// The inspector: the mods placed in the panel, one tab each (Herdr's panel-body stack).
 struct ModPanel: View {
     @Environment(ModPlaces.self) private var places
-    @AppStorage("modPanel.mod") private var selected = ""
-    @AppStorage("modPanel.showLog") private var showLog = false
+    private var prefs = Prefs.shared
 
     var body: some View {
         let _ = Hitches.rebuilt("ModPanel")
         let mods = places.panel
-        let current = mods.contains(selected) ? selected : mods.first
+        let current = mods.contains(prefs.panelMod) ? prefs.panelMod : mods.first
         VStack(alignment: .leading, spacing: 0) {
             if mods.count > 1 {
-                Picker("Mod", selection: Binding(get: { current ?? "" }, set: { selected = $0 })) {
+                Picker("Mod", selection: Binding(get: { current ?? "" }, set: { prefs.panelMod = $0 })) {
                     ForEach(mods, id: \.self) { Text(ModHost.title($0)).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -94,7 +95,7 @@ struct ModPanel: View {
                 .padding(.vertical, 8)
             }
             if let current {
-                ModSlot(mod: current, place: .panel).id(current)
+                ModSlot(mod: current, place: .panel).equatable().id(current)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ContentUnavailableView("No mods in the panel", systemImage: "puzzlepiece.extension",
@@ -112,7 +113,7 @@ struct ModPanel: View {
 /// made again, mods list and all, on every redraw of the window.
 struct ModPlacesMenu: View {
     @Environment(ModPlaces.self) private var places
-    @AppStorage("modPanel.showLog") private var showLog = false
+    @Bindable private var prefs = Prefs.shared
 
     var body: some View {
         Menu {
@@ -127,7 +128,7 @@ struct ModPlacesMenu: View {
                 }
             }
             Divider()
-            Toggle("Show Mod Log", isOn: $showLog)
+            Toggle("Show Mod Log", isOn: $prefs.panelShowsLog)
         } label: {
             Label("Mods", systemImage: "puzzlepiece.extension")
         }
@@ -143,7 +144,7 @@ struct SidebarMods: View {
         let _ = Hitches.rebuilt("SidebarMods")
         if !places.sidebar.isEmpty {
             VStack(spacing: 0) {
-                ForEach(places.sidebar, id: \.self) { ModSlot(mod: $0, place: .sidebar) }
+                ForEach(places.sidebar, id: \.self) { ModSlot(mod: $0, place: .sidebar).equatable() }
             }
         }
     }

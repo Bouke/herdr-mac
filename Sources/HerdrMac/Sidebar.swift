@@ -9,7 +9,7 @@ struct Sidebar: View {
     @Environment(Look.self) private var look
     @State private var dragWatch = TabDragWatch.shared
     /// Spaces folded away, as Mail's groups (by id, kept between launches).
-    @AppStorage("HerdrMac Collapsed Spaces") private var collapsedIDs = ""
+    private var prefs = Prefs.shared
     @Binding var selection: String?
     /// What's being renamed in place, if anything.
     @Binding var renaming: Renaming?
@@ -46,6 +46,7 @@ struct Sidebar: View {
                     ForEach(rows, id: \.address) { row in
                         TerminalRow(terminal: store.model(row.address)!, tab: row.tab, split: row.tab.terminals.count > 1,
                                     renaming: $renaming, rename: rename, selected: selection == row.address)
+                            .equatable()
                             .tag(row.address)
                             .id(row.address)
                             // A row drags its whole tab (a split tab's rows move together).
@@ -70,7 +71,7 @@ struct Sidebar: View {
                         if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
                     }
                 } header: {
-                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace)
+                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace).equatable()
                 }
             }
             // While a tab is dragged, under the last space: drop it there for a space of its own.
@@ -88,7 +89,7 @@ struct Sidebar: View {
             if !loose.isEmpty {
                 Section("Other terminals") {
                     ForEach(loose, id: \.address) { t in
-                        TerminalRow(terminal: t, tab: nil, split: false, renaming: $renaming, rename: rename).tag(t.address).id(t.address)
+                        TerminalRow(terminal: t, tab: nil, split: false, renaming: $renaming, rename: rename).equatable().tag(t.address).id(t.address)
                     }
                 }
             }
@@ -115,13 +116,13 @@ extension Sidebar {
 
     func expanded(_ space: Space) -> Binding<Bool> {
         Binding {
-            !collapsedIDs.split(separator: " ").contains(Substring(space.id))
+            !prefs.collapsedSpaces.split(separator: " ").contains(Substring(space.id))
         } set: { open in
-            var ids = Set(collapsedIDs.split(separator: " ").map(String.init))
+            var ids = Set(prefs.collapsedSpaces.split(separator: " ").map(String.init))
             if open { ids.remove(space.id) } else { ids.insert(space.id) }
             // Only spaces that still exist: a closed one's id never comes back.
             let live = Set(store.spaces.map(\.id))
-            collapsedIDs = ids.filter(live.contains).sorted().joined(separator: " ")
+            prefs.collapsedSpaces = ids.filter(live.contains).sorted().joined(separator: " ")
         }
     }
 
@@ -172,13 +173,18 @@ extension Sidebar {
 
 /// A space's section header: its name and most urgent state, and while the pointer is over
 /// it a + for a new tab on the right, as Mail's mailbox headers have.
-struct SpaceHeader: View {
+struct SpaceHeader: View, Equatable {
     @Environment(HerdrStore.self) private var store
     let space: Space
     @Binding var renaming: Renaming?
     let rename: (Renaming, String?) -> Void
     let newTab: (Space, KnownAgent?) -> Void
     let closeSpace: (Space) -> Void
+
+    /// Made again only when its space or its rename changed, as `TerminalRow`.
+    static func == (a: Self, b: Self) -> Bool {
+        a.space == b.space && (a.renaming == .space(a.space.id)) == (b.renaming == .space(b.space.id))
+    }
     @State private var hovered = false
     /// For screenshots in tests: shown without hovering.
     static let alwaysShown = ProcessInfo.processInfo.environment["HERDR_MAC_SHOW_HOVER"] != nil
@@ -419,13 +425,30 @@ struct SpaceStatus: View {
     }
 }
 
-struct TerminalRow: View {
+struct TerminalRow: View, Equatable {
     let terminal: TerminalModel
     let tab: SpaceTab?
     let split: Bool
     @Binding var renaming: Renaming?
     let rename: (Renaming, String?) -> Void
     var selected = false
+
+    /// Made again only when what it shows changed (its terminal's facts it observes itself):
+    /// the sidebar hands every row a new `rename` and binding each time it's made (a click on
+    /// another session), and all rows were made again, holding the main thread 40–60 ms.
+    static func == (a: Self, b: Self) -> Bool {
+        a.terminal === b.terminal && a.tab == b.tab && a.split == b.split && a.selected == b.selected
+            && a.renamingHere == b.renamingHere
+    }
+
+    /// The rename this row shows (its pane's, or its tab's on the tab's first row).
+    private var renamingHere: Renaming? {
+        switch renaming {
+        case .pane(terminal.address): renaming
+        case .tab(let id) where id == tab?.id && tab?.terminals.first == terminal.address: renaming
+        default: nil
+        }
+    }
 
     /// The pane's name when someone gave it one (Herdr's `pane.rename`), else the program's title.
     private var paneName: String? { tab?.paneNames[terminal.address] }

@@ -6,10 +6,9 @@ struct ContentView: View {
     @Environment(HerdrStore.self) private var store
     @Environment(Look.self) private var look
     @Environment(ModHost.self) private var mods
-    @AppStorage("showMods") private var showMods = false
+    @Bindable private var prefs = Prefs.shared
     /// The spaces folded in the sidebar (Sidebar keeps them); next and previous pass them over.
-    @AppStorage("HerdrMac Collapsed Spaces") private var collapsedIDs = ""
-    private var folded: Set<String> { Set(collapsedIDs.split(separator: " ").map(String.init)) }
+    private var folded: Set<String> { Set(prefs.collapsedSpaces.split(separator: " ").map(String.init)) }
     @SceneStorage("selection") private var selection: String?
     @State private var detached: Set<String> = []
     @State private var attachGeneration = 0
@@ -43,7 +42,7 @@ struct ContentView: View {
             detail
         }
         .modifier(WindowTitle(terminal: selectedTerminal))
-        .inspector(isPresented: $showMods) {
+        .inspector(isPresented: $prefs.showMods) {
             // Kept while closed (as SwiftUI keeps it, and Herdr keeps a hidden mod running),
             // so it opens at once; its mod's trees wait while it's closed (`ModSlot`).
             ModPanel()
@@ -440,10 +439,10 @@ struct NewTabButton: View {
 
 /// At the trailing edge, next to the panel it shows (as Xcode's inspector button).
 struct ModsButton: View {
-    @AppStorage("showMods") private var showMods = false
+    private var prefs = Prefs.shared
 
     var body: some View {
-        Button("Mods", systemImage: "sidebar.right") { showMods.toggle() }
+        Button("Mods", systemImage: "sidebar.right") { prefs.showMods.toggle() }
             .keyboardShortcut("i", modifiers: [.command, .option])
             .help("Show or hide the mod panel (your Herdr mods)")
     }

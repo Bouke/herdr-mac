@@ -214,6 +214,13 @@ enum DebugHarness {
             let other = kids.filter { $0.contains("--lost") || !($0.contains("herdr-mac-attach") || $0.contains("' 'attach' ")) }
             log.append("surfaces: \(kids.count - other.count) attached, \(other.count) other" + other.map { "\n  " + $0 }.joined())
             delay = 0
+        case "modrenders":
+            // modrenders: renders per mod since the last `modrenders`, and their time.
+            for (name, r) in ModInstance.renders.sorted(by: { $0.value.ms > $1.value.ms }) {
+                log.append(String(format: "modrenders %@: %d, %.0f ms", name, r.count, r.ms))
+            }
+            ModInstance.renders = [:]
+            delay = 0
         case "badge": log.append("badge: \(NSApp.dockTile.badgeLabel ?? "nil")"); delay = 0
         case "notifyauth":
             // Whether macOS lets this app post notifications, and why not.

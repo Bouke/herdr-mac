@@ -22,6 +22,9 @@ final class ModInstance {
     @ObservationIgnored private var watches: [Int: FSEventStreamRef] = [:]
     @ObservationIgnored private var nextWatch = 1
     @ObservationIgnored private var renderQueued = false
+    /// What `render()` returned last: the same again (a panel refreshed with nothing new, as
+    /// Changes does while a build writes ignored files) costs no parse and no redraw.
+    @ObservationIgnored private var rendered: String?
     @ObservationIgnored private var closed = false
 
     private var folder: URL { ModHost.appHome.appendingPathComponent("mods/\(name)") }
@@ -74,10 +77,21 @@ final class ModInstance {
     // MARK: Render and events
 
     func render() {
+        #if DEBUG
+        let began = DispatchTime.now().uptimeNanoseconds
+        defer { ModInstance.renders[name, default: (0, 0)].count += 1
+                ModInstance.renders[name]!.ms += Double(DispatchTime.now().uptimeNanoseconds - began) / 1e6 }
+        #endif
         guard !closed, error == nil, let r = context.objectForKeyedSubscript("__render")?.call(withArguments: []),
-              let s = r.toString(), let json = try? JSON.parse(Data(s.utf8)) else { return }
+              let s = r.toString(), s != rendered, let json = try? JSON.parse(Data(s.utf8)) else { return }
+        rendered = s
         tree = ModNode(json)
     }
+
+    #if DEBUG
+    /// Renders per mod and the time they took, for the harness (`modrenders`).
+    static var renders: [String: (count: Int, ms: Double)] = [:]
+    #endif
 
     /// `cx.notify()`, and live data changing: render once, after whatever else runs now.
     func queueRender() {

@@ -83,6 +83,9 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         // takes it, which would otherwise be a kept terminal stacked over the shown one.
         isHidden = !visible
         syncOcclusion()
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HERDR_MAC_FOCUS_SHOWN"] != nil { syncFocus() }
+        #endif
     }
 
     private var shown = true
@@ -91,7 +94,11 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     /// or covered), as Ghostty's own app does.
     private func syncOcclusion() {
         guard let surface else { return }
-        let windowVisible = window.map { $0.occlusionState.contains(.visible) } ?? false
+        var windowVisible = window.map { $0.occlusionState.contains(.visible) } ?? false
+        #if DEBUG
+        // Test copies sit behind the person's windows: they draw anyway, for measurements.
+        if ProcessInfo.processInfo.environment["HERDR_MAC_DRAW_OCCLUDED"] != nil { windowVisible = window != nil }
+        #endif
         ghostty_surface_set_occlusion(surface, shown && windowVisible)
     }
 
@@ -130,7 +137,12 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     private func syncFocus(firstResponder: Bool? = nil) {
         guard let surface else { return }
         let responder = firstResponder ?? (window?.firstResponder === self)
-        ghostty_surface_set_focus(surface, responder && window?.isKeyWindow == true)
+        var focused = responder && window?.isKeyWindow == true
+        #if DEBUG
+        // Test copies can't be the key window without taking it from the person.
+        if ProcessInfo.processInfo.environment["HERDR_MAC_FOCUS_SHOWN"] != nil { focused = shown }
+        #endif
+        ghostty_surface_set_focus(surface, focused)
     }
 
     private var keyObservers: [NSObjectProtocol] = []

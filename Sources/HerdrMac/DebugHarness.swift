@@ -372,6 +372,26 @@ enum DebugHarness {
                 }
             }
             return
+        case "tearprobe":
+            // tearprobe 10: whether libghostty draws into the surface on screen (TearProbe).
+            TearProbe.start(seconds: Double(arg) ?? 10) { line in
+                log.append(line)
+                run(lines, at: i + 1)
+            }
+            return
+        case "stall":
+            // stall 30 100 50: block the main thread 30 ms, every 100 ms, 50 times (a positive
+            // control for tearprobe: a late main thread). Runs alongside the next lines.
+            let v = arg.split(separator: " ").compactMap { Double($0) }
+            let (ms, every, times) = (v.first ?? 30, v.count > 1 ? v[1] : 100, v.count > 2 ? Int(v[2]) : 50)
+            for k in 0..<times {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(k) * every / 1000) { usleep(UInt32(ms * 1000)) }
+            }
+            delay = 0
+        case "wtitle": log.append("wtitle: \(window?.title ?? "nil") / \(window?.subtitle ?? "nil")"); delay = 0
+        case "surfaceshot":
+            log.append("surfaceshot: " + TearProbe.snapshot(to: tmp.appendingPathComponent("herdr-mac-surface-\(arg).png").path))
+            delay = 0
         case "popmenu":
             // popmenu x y: open the menu a right-click there opens, shoot its window, close it.
             let v = arg.split(separator: " ").compactMap { Double($0) }

@@ -2,14 +2,49 @@ import AppKit
 import HerdrCore
 import Observation
 
+/// What mods read, made on the main thread whenever it changes (`ModHost.publish`) and read
+/// from each mod's own queue, so reading never waits for the main thread.
+final class ModData: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: JSON] = [:]
+    private var herdrShared: [String: JSON] = [:]
+    private var localShared: [String: JSON] = [:]
+
+    var isEmpty: Bool { lock.withLock { values.isEmpty } }
+    func publish(_ values: [String: JSON]) { lock.withLock { self.values = values } }
+
+    func json(_ name: String, mod: String) -> JSON {
+        switch name {
+        case "props": return [:]
+        case "layout":
+            // The person's Herdr layout, with the stack and panel that hold this mod shown: a
+            // mod that checks whether it's visible finds itself visible.
+            guard var root = lock.withLock({ values["layout"] }), !root.isNull else {
+                return ["id": "herdr-mac", "type": "block", "content": ["mod": .string(mod)]]
+            }
+            _ = ModHost.show(&root, mod: mod)
+            return root
+        default: return lock.withLock { values[name] } ?? .null
+        }
+    }
+
+    // Herdr's shared state is read live but never written: herdr-app owns shared.json.
+    // A mod's `setShared` stays in this app, and is read back at once.
+    func shared(_ key: String) -> JSON { lock.withLock { localShared[key] ?? herdrShared[key] ?? .null } }
+    func setShared(_ key: String, _ value: JSON) { lock.withLock { localShared[key] = value } }
+    func setHerdrShared(_ o: [String: JSON]) { lock.withLock { herdrShared = o } }
+    var herdrLayout: String? { lock.withLock { herdrShared["layout"]?.string } }
+}
+
 /// What mods see of herdr-mac, in the shapes of Herdr's `herdr.d.ts`: spaces, tabs, panes,
 /// agents, the focused terminal, Herdr's shared state and layout. One per app.
 @MainActor @Observable
 final class ModHost {
-    static let appHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/herdr-app")
+    nonisolated static let appHome = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/herdr-app")
 
-    /// Bumped when something mods read changed outside the store (shared state, branches).
-    private(set) var version = 0
+    @ObservationIgnored let data = ModData()
+    @ObservationIgnored private var runtimes: [ObjectIdentifier: ModRuntime] = [:]
+    @ObservationIgnored private var publishQueued = false
 
     @ObservationIgnored var store: HerdrStore?
     @ObservationIgnored var dark = true
@@ -18,8 +53,6 @@ final class ModHost {
     /// Shows a terminal (selects it in the window).
     @ObservationIgnored var select: ((String) -> Void)?
 
-    @ObservationIgnored private var herdrShared: [String: JSON] = [:]
-    @ObservationIgnored private var localShared: [String: JSON] = [:]
     @ObservationIgnored private var sharedWatcher: FileWatcher?
     @ObservationIgnored private var branches: [String: (branch: String?, at: Date)] = [:]
     @ObservationIgnored private var branchPending: Set<String> = []
@@ -27,7 +60,7 @@ final class ModHost {
     init() {
         loadShared()
         sharedWatcher = FileWatcher(Self.appHome.appendingPathComponent("shared.json")) { [weak self] in
-            MainActor.assumeIsolated { self?.loadShared(); self?.version += 1 }
+            MainActor.assumeIsolated { self?.loadShared(); self?.changed() }
         }
     }
 
@@ -44,38 +77,56 @@ final class ModHost {
         return names.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0)/main.js").path) }.sorted()
     }
 
-    // MARK: Shared state
+    // MARK: Running mods
 
-    /// Herdr's shared state is read live but never written: herdr-app owns shared.json.
-    /// A mod's `setShared` here stays in this app.
-    private func loadShared() {
-        let url = Self.appHome.appendingPathComponent("shared.json")
-        guard let data = try? Data(contentsOf: url), let json = try? JSON.parse(data), let o = json.object else { return }
-        herdrShared = o
+    func register(_ runtime: ModRuntime) {
+        runtimes[ObjectIdentifier(runtime)] = runtime
     }
 
-    func shared(_ key: String) -> JSON { localShared[key] ?? herdrShared[key] ?? .null }
+    func unregister(_ runtime: ModRuntime) {
+        runtimes[ObjectIdentifier(runtime)] = nil
+    }
 
-    func setShared(_ key: String, _ value: JSON) {
-        localShared[key] = value
-        version += 1
+    /// Something mods read changed (the store, the shown terminal, the appearance, shared
+    /// state, a branch): the data is made again once, then every mod renders.
+    func changed() {
+        guard !publishQueued else { return }
+        publishQueued = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.publishQueued = false
+                guard !self.runtimes.isEmpty else { return }
+                self.publish()
+                self.runtimes.values.forEach { $0.queueRender() }
+            }
+        }
+    }
+
+    /// Made now when no mod kept it current (none ran): a mod starting reads it straight away.
+    func publishIfStale() {
+        if runtimes.isEmpty || data.isEmpty { publish() }
+    }
+
+    /// A mod set shared state: every mod renders again, as in Herdr.
+    func sharedChanged() { changed() }
+
+    // MARK: Shared state
+
+    private func loadShared() {
+        let url = Self.appHome.appendingPathComponent("shared.json")
+        guard let bytes = try? Data(contentsOf: url), let json = try? JSON.parse(bytes), let o = json.object else { return }
+        data.setHerdrShared(o)
     }
 
     // MARK: Data
 
-    func data(_ name: String, mod: String) -> JSON {
-        switch name {
-        case "spaces": spacesJSON()
-        case "panes": .array(panesJSON())
-        case "agents": .array(agentsJSON())
-        case "terminals": .array((store?.liveTerminals ?? []).map(\.raw))
-        case "focused": focusedJSON()
-        case "theme": ModTheme.current(dark: dark).json
-        case "settings": settingsJSON()
-        case "layout": layoutJSON(mod: mod)
-        case "props": [:]
-        default: .null
-        }
+    private func publish() {
+        data.publish([
+            "spaces": spacesJSON(), "panes": .array(panesJSON()), "agents": .array(agentsJSON()),
+            "terminals": .array((store?.liveTerminals ?? []).map(\.raw)), "focused": focusedJSON(),
+            "theme": ModTheme.current(dark: dark).json, "settings": settingsJSON(), "layout": layoutJSON(),
+        ])
     }
 
     private func where_(_ address: String) -> (Space, SpaceTab)? {
@@ -169,19 +220,14 @@ final class ModHost {
         return s
     }
 
-    /// The person's Herdr layout (the one herdr-app shows), with the stack and panel that
-    /// hold this mod shown: a mod that checks whether it's visible finds itself visible.
-    private func layoutJSON(mod: String) -> JSON {
-        let name = herdrShared["layout"]?.string ?? "main"
-        let url = Self.appHome.appendingPathComponent("layouts/\(name).json")
-        guard let data = try? Data(contentsOf: url), var root = try? JSON.parse(data) else {
-            return ["id": "herdr-mac", "type": "block", "content": ["mod": .string(mod)]]
-        }
-        _ = Self.show(&root, mod: mod)
-        return root
+    /// The person's Herdr layout (the one herdr-app shows); each mod gets it with itself shown
+    /// (`ModData.json`).
+    private func layoutJSON() -> JSON {
+        let url = Self.appHome.appendingPathComponent("layouts/\(data.herdrLayout ?? "main").json")
+        return (try? Data(contentsOf: url)).flatMap { try? JSON.parse($0) } ?? .null
     }
 
-    private static func show(_ node: inout JSON, mod: String) -> Bool {
+    nonisolated static func show(_ node: inout JSON, mod: String) -> Bool {
         if node["content"]["mod"].string == mod { node["hidden"] = false; return true }
         guard var kids = node["children"].array else { return false }
         for i in kids.indices where show(&kids[i], mod: mod) {
@@ -215,7 +261,7 @@ final class ModHost {
                     let changed = self.branches[cwd]?.branch != branch || self.branches[cwd] == nil
                     self.branches[cwd] = (branch, Date())
                     self.branchPending.remove(cwd)
-                    if changed { self.version += 1 }
+                    if changed { self.changed() }
                 }
             }
         }

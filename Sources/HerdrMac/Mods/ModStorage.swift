@@ -3,7 +3,6 @@ import Foundation
 /// A mod's `localStorage`, kept between launches like Herdr keeps it. herdr-mac keeps its own
 /// copy (Application Support), first filled from Herdr's (`data/<mod>/store.json`), so a mod
 /// starts as the person left it in Herdr. Herdr's file is never written: Herdr owns it.
-@MainActor
 enum ModStorage {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("HerdrMac/data")

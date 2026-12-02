@@ -54,12 +54,12 @@ struct ModSlot: View {
         .onAppear(perform: restart)
         .onDisappear { instance?.close(); instance = nil }
         .onChange(of: mod) { restart() }
-        // Coalesced: one render per run-loop turn, never inside SwiftUI's update.
-        .onChange(of: store.terminals) { instance?.queueRender() }
-        .onChange(of: store.spaces) { instance?.queueRender() }
-        .onChange(of: host.selection) { instance?.queueRender() }
-        .onChange(of: host.version) { instance?.queueRender() }
-        .onChange(of: look.dark) { instance?.queueRender() }
+        // What mods read changed: made again once (coalesced, after SwiftUI's update), then
+        // every mod renders.
+        .onChange(of: store.terminals) { host.changed() }
+        .onChange(of: store.spaces) { host.changed() }
+        .onChange(of: host.selection) { host.changed() }
+        .onChange(of: look.dark) { host.changed() }
     }
 
     func restart() {

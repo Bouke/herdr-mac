@@ -44,12 +44,10 @@ struct ContentView: View {
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .inspector(isPresented: $showMods) {
-            // SwiftUI keeps a closed inspector's content alive: without this, its mod ran
-            // (and redrew, on the main thread) all the while it was out of sight.
-            if showMods {
-                ModPanel()
-                    .inspectorColumnWidth(min: 280, ideal: 380, max: 640)
-            }
+            // Kept while closed (as SwiftUI keeps it, and Herdr keeps a hidden mod running),
+            // so it opens at once; its mod's trees wait while it's closed (`ModSlot`).
+            ModPanel()
+                .inspectorColumnWidth(min: 280, ideal: 380, max: 640)
         }
         .onChange(of: selection, initial: true) { _, address in
             mods.selection = address

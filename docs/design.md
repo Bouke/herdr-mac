@@ -180,8 +180,9 @@ JavaScriptCore, one context per placed copy:
   made on the main thread once per change and read from their queues without waiting;
   `run` and `log` go to the main thread without waiting; a mod reads back its own
   `setShared` at once. A render that returns the same tree as before costs nothing more.
-- A mod runs only while its place is shown: SwiftUI keeps a closed inspector's content
-  alive, so the panel's content is only there while it's open.
+- A mod in a closed panel keeps running, as Herdr keeps a hidden one (the inspector keeps its
+  content, so it opens at once), but its trees wait until it's shown again. The host watches
+  the store, so a mod's view isn't made again with every agent's status.
 
 - `ModSource` rewrites `import`/`export` into a function the host calls.
 - A prelude provides "gpui-kit lite": elements record their builder calls (`div()`,

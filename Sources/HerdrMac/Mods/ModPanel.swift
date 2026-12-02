@@ -11,6 +11,9 @@ struct ModSlot: View {
     @Environment(ModHost.self) private var host
     @State private var instance: ModInstance?
     @AppStorage("modPanel.showLog") private var showLog = false
+    /// The panel is open (the inspector keeps its content while closed).
+    @AppStorage("showMods") private var showMods = false
+    private var shown: Bool { place != .panel || showMods }
 
     var body: some View {
         Group {
@@ -54,12 +57,8 @@ struct ModSlot: View {
         .onAppear(perform: restart)
         .onDisappear { instance?.close(); instance = nil }
         .onChange(of: mod) { restart() }
-        // What mods read changed: made again once (coalesced, after SwiftUI's update), then
-        // every mod renders.
-        .onChange(of: store.terminals) { host.changed() }
-        .onChange(of: store.spaces) { host.changed() }
-        .onChange(of: host.selection) { host.changed() }
-        .onChange(of: look.dark) { host.changed() }
+        .onChange(of: shown) { instance?.visible = shown }
+        .onChange(of: look.dark) { host.dark = look.dark }
     }
 
     func restart() {
@@ -67,6 +66,7 @@ struct ModSlot: View {
         host.store = store
         host.dark = look.dark
         instance = ModInstance(name: mod, host: host)
+        instance?.visible = shown
     }
 }
 

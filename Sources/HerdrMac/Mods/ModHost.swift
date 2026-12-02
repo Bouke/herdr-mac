@@ -46,10 +46,16 @@ final class ModHost {
     @ObservationIgnored private var runtimes: [ObjectIdentifier: ModRuntime] = [:]
     @ObservationIgnored private var publishQueued = false
 
-    @ObservationIgnored var store: HerdrStore?
-    @ObservationIgnored var dark = true
-    /// The terminal the window shows (observed: mods re-render when it changes).
-    var selection: String?
+    @ObservationIgnored var store: HerdrStore? {
+        didSet { if store !== oldValue { observeStore() } }
+    }
+    @ObservationIgnored var dark = true {
+        didSet { if dark != oldValue { changed() } }
+    }
+    /// The terminal the window shows.
+    @ObservationIgnored var selection: String? {
+        didSet { if selection != oldValue { changed() } }
+    }
     /// Shows a terminal (selects it in the window).
     @ObservationIgnored var select: ((String) -> Void)?
 
@@ -75,6 +81,21 @@ final class ModHost {
         let dir = appHome.appendingPathComponent("mods")
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         return names.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent("\($0)/main.js").path) }.sorted()
+    }
+
+    /// The store's terminals and spaces, watched here (not by the mods' views, which would
+    /// then be made again with every agent's status).
+    private func observeStore() {
+        guard let store else { return }
+        withObservationTracking { _ = store.terminals; _ = store.spaces } onChange: { [weak self, weak store] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, let store, self.store === store else { return }
+                    self.changed()
+                    self.observeStore()
+                }
+            }
+        }
     }
 
     // MARK: Running mods

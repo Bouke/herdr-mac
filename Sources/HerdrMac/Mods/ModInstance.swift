@@ -16,6 +16,12 @@ final class ModInstance {
 
     @ObservationIgnored private let host: ModHost
     @ObservationIgnored private var runtime: ModRuntime?
+    /// Out of sight (a closed panel), the mod keeps running, as Herdr keeps a hidden one, but
+    /// its trees wait here instead of redrawing a view nobody sees; shown, the last one goes up.
+    @ObservationIgnored var visible = true {
+        didSet { if visible, let waiting { tree = waiting; self.waiting = nil } }
+    }
+    @ObservationIgnored private var waiting: ModNode?
 
     init(name: String, host: ModHost) {
         self.name = name
@@ -39,7 +45,9 @@ final class ModInstance {
 
     // MARK: From the runtime
 
-    func show(_ tree: ModNode) { self.tree = tree }
+    func show(_ tree: ModNode) {
+        if visible { self.tree = tree } else { waiting = tree }
+    }
 
     func fail(_ message: String) {
         error = message

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Builds HerdrMac and wraps it in build/HerdrMac.app. `scripts/bundle.sh [debug|release]`.
+# Builds HerdrMac and wraps it in build/<config>/HerdrMac.app. `scripts/bundle.sh [debug|release]`.
+# One folder per config: a debug build is an app of its own (its own bundle id), and macOS
+# (Notifications, LaunchServices) remembers apps by where they are; one path holding both
+# showed the release under the debug build's name.
 set -euo pipefail
 CONFIG=${1:-release}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -8,7 +11,7 @@ cd "$ROOT"
 swift build -c "$CONFIG" --product HerdrMac
 swift build -c "$CONFIG" --product herdr-mac-attach
 BIN=$(swift build -c "$CONFIG" --show-bin-path)/HerdrMac
-APP=${APP:-build/HerdrMac.app}
+APP=${APP:-build/$CONFIG/HerdrMac.app}
 # Version from VERSION; the build number (date and time) orders releases for auto-update.
 VERSION=$(cat VERSION)
 BUILD=${BUILD:-$(date +%Y%m%d%H%M)}

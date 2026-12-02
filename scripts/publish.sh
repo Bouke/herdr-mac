@@ -14,7 +14,7 @@ cd "$ROOT"
 BUILD=$(date +%Y%m%d%H%M)
 BUILD=$BUILD scripts/bundle.sh release >/dev/null
 TMP=$(mktemp -d -t herdr-mac-publish.XXXXXX)
-ditto -c -k --sequesterRsrc --keepParent build/HerdrMac.app "$TMP/HerdrMac.zip"
+ditto -c -k --sequesterRsrc --keepParent build/release/HerdrMac.app "$TMP/HerdrMac.zip"
 SIZE=$(stat -f %z "$TMP/HerdrMac.zip")
 SHA=$(shasum -a 256 "$TMP/HerdrMac.zip" | cut -d' ' -f1)
 mkdir -p "$DEST"

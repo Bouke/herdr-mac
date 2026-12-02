@@ -15,8 +15,8 @@ Needs macOS 26+ on Apple Silicon, Xcode with its Metal Toolchain, Zig 0.17 and h
 ```sh
 cp scripts/local.env.example scripts/local.env   # optional: paths on this machine
 scripts/ghosttykit.sh        # once: builds Vendor/GhosttyKit.xcframework from Ghostty v1.4.0
-scripts/bundle.sh            # builds build/HerdrMac.app (release; `debug` adds test hooks)
-open build/HerdrMac.app
+scripts/bundle.sh            # builds build/release/HerdrMac.app (`debug`: build/debug/, with test hooks)
+open build/release/HerdrMac.app
 ```
 
 ## Using it

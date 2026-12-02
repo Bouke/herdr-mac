@@ -28,6 +28,8 @@ struct ModSlot: View {
                     let view = ModNodeView(node: tree, inherited: ModText(), theme: ModTheme.current(dark: look.dark),
                                            stretch: true, parentRow: false, click: { instance.click($0) },
                                            input: { instance.input($0, $1, $2) })
+                        .equatable()
+                        .id(ObjectIdentifier(instance))
                     if place == .sidebar {
                         // As tall as its content. A Herdr mod asks for its block's height with
                         // layout.resize, worked out from Herdr's row heights; rows come out a

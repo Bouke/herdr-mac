@@ -5,7 +5,7 @@ import SwiftUI
 /// `theme()` for mods: Herdr's color names, filled with macOS's own colors for the current
 /// appearance, so a mod looks at home on the glass instead of painting Herdr's panels.
 /// Backgrounds are clear: the window's material shows through.
-struct ModTheme {
+struct ModTheme: Equatable {
     let dark: Bool
     let colors: [String: String]
 

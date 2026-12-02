@@ -2,9 +2,10 @@ import AppKit
 import HerdrCore
 import SwiftUI
 
-/// One element a mod's `render()` described: what gpui-kit lite recorded.
-struct ModNode {
-    struct Call { let name: String; let args: [JSON] }
+/// One element a mod's `render()` described: what gpui-kit lite recorded. Equatable, so a
+/// new tree redraws only the elements that changed (`ModNodeView`).
+struct ModNode: Equatable {
+    struct Call: Equatable { let name: String; let args: [JSON] }
 
     var kind: String?          // div, v, h, svg, image; nil for text
     var arg: String?           // svg/image path
@@ -33,7 +34,7 @@ struct ModNode {
 }
 
 /// Text properties that children inherit (as CSS's color, font-size, white-space do).
-struct ModText {
+struct ModText: Equatable {
     var color: Color = .primary
     var size: CGFloat = 13
     var weight: Font.Weight = .regular
@@ -185,8 +186,13 @@ struct ModStyle {
     }
 }
 
-/// Draws a mod's tree with SwiftUI.
-struct ModNodeView: View {
+/// Draws a mod's tree with SwiftUI. Equal when it would draw the same (`.equatable()` where
+/// it's made): a mod's new tree then redraws only what changed in it. Without that, every
+/// render that changed anything (Changes, during a build: several a second) made every
+/// element of the mod again, 20 ms on the main thread, long enough to tear the terminal shown.
+/// The closures aren't compared: they reach the same running mod (`ModSlot` gives a new one
+/// a new view).
+struct ModNodeView: View, Equatable {
     let node: ModNode
     let inherited: ModText
     let theme: ModTheme
@@ -197,6 +203,10 @@ struct ModNodeView: View {
     /// A text field's event: (input id, "change" | "submit" | "focus" | "blur", value).
     var input: (Int, String, String) -> Void = { _, _, _ in }
     @State private var hovered = false
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.node == b.node && a.inherited == b.inherited && a.theme == b.theme && a.stretch == b.stretch && a.parentRow == b.parentRow
+    }
 
     var body: some View {
         if let text = node.text {
@@ -355,6 +365,7 @@ struct ModNodeView: View {
                 ForEach(kids, id: \.offset) { _, child in
                     let cs = ModStyle(child.calls, theme: theme)
                     ModNodeView(node: child, inherited: t, theme: theme, stretch: false, parentRow: false, click: click, input: input)
+                        .equatable()
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: Alignment(horizontal: cs.right != nil && cs.left == nil ? .trailing : .leading,
                                                     vertical: cs.bottom != nil && cs.top == nil ? .bottom : .top))
@@ -370,6 +381,7 @@ struct ModNodeView: View {
         ForEach(kids, id: \.offset) { i, child in
             if s.justify == .between && i > 0 { Spacer(minLength: 0) }
             ModNodeView(node: child, inherited: t, theme: theme, stretch: stretch, parentRow: row, click: click, input: input)
+                .equatable()
         }
         if s.justify == .center { Spacer(minLength: 0) }
     }

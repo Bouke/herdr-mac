@@ -15,6 +15,7 @@ public final class TerminalModel {
     public private(set) var program: String?
     public private(set) var agentApp: String?
     public private(set) var shownState: AgentState?
+    public private(set) var agentMessage: String?
     public private(set) var needsSeen: Bool
     public private(set) var isShell: Bool
 
@@ -26,6 +27,7 @@ public final class TerminalModel {
         program = t.program
         agentApp = t.agentApp
         shownState = t.shownState
+        agentMessage = t.agentMessage
         needsSeen = t.needsSeen
         isShell = t.isShell
     }
@@ -37,6 +39,7 @@ public final class TerminalModel {
         set(\.program, t.program)
         set(\.agentApp, t.agentApp)
         set(\.shownState, t.shownState)
+        set(\.agentMessage, t.agentMessage)
         set(\.needsSeen, t.needsSeen)
         set(\.isShell, t.isShell)
     }

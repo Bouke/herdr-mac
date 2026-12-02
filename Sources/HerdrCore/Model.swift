@@ -20,6 +20,9 @@ public struct CoreTerminal: Identifiable, Sendable, Equatable {
     public var program: String? { raw["foreground"]["name"].string ?? raw["argv"].array?.first?.string.map { ($0 as NSString).lastPathComponent } }
     public var agentApp: String? { raw["status"]["app"].string }
     public var agentState: AgentState? { raw["status"]["state"].string.flatMap(AgentState.init(rawValue:)) }
+    /// What it says it's doing, in its own words (OSC 7501 `msg`): the step it's on, or what
+    /// still runs once its turn is over ("2 shells still running").
+    public var agentMessage: String? { raw["status"]["msg"].string.flatMap { $0.isEmpty ? nil : $0 } }
     public var parent: String? { raw["parent"].string }
     public var turn: Int? { raw["turn"].int }
     /// The turn someone last looked at, on any Herdr client (`herdr.seen`).

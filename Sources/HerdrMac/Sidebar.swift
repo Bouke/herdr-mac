@@ -471,7 +471,9 @@ struct TerminalRow: View {
     private var detail: String {
         var parts: [String] = []
         if let tab { parts.append(split ? "Tab \(tab.displayName) · split" : "Tab \(tab.displayName)") }
-        if let cwd = terminal.cwd { parts.append((cwd as NSString).lastPathComponent) }
+        // What the agent says it's doing, else where it is.
+        if let message = terminal.agentMessage { parts.append(message) }
+        else if let cwd = terminal.cwd { parts.append((cwd as NSString).lastPathComponent) }
         return parts.joined(separator: " · ")
     }
 }

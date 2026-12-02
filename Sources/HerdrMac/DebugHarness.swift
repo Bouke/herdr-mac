@@ -221,6 +221,10 @@ enum DebugHarness {
             }
             ModInstance.renders = [:]
             delay = 0
+        case "relaunch":
+            // relaunch: quits and opens this copy again, as Update and Restart does.
+            Updater.relaunch(Bundle.main.bundleURL)
+            delay = 0
         case "badge": log.append("badge: \(NSApp.dockTile.badgeLabel ?? "nil")"); delay = 0
         case "notifyauth":
             // Whether macOS lets this app post notifications, and why not.

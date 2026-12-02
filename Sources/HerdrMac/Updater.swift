@@ -121,12 +121,22 @@ final class Updater {
         if p.terminationStatus != 0 { throw UpdateError("\((tool as NSString).lastPathComponent) failed (\(p.terminationStatus))") }
     }
 
-    /// Opens the app again once this process has quit.
-    private static func relaunch(_ app: URL) {
+    /// Opens `app` once this process is gone. What it does goes to ~/Library/Logs/HerdrMac/
+    /// update.log: an update once quit without coming back, and nothing showed why.
+    static func relaunch(_ app: URL) {
         let pid = ProcessInfo.processInfo.processIdentifier
+        let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/HerdrMac")
+        try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", app.path]
+        p.arguments = ["-c", """
+            exec >>"$1" 2>&1
+            echo "$(date '+%F %T') quitting \(pid), then opening $0"
+            while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done
+            echo "$(date '+%F %T') \(pid) is gone"
+            /usr/bin/open "$0"
+            echo "$(date '+%F %T') open exited $?"
+            """, app.path, logs.appendingPathComponent("update.log").path]
         try? p.run()
         NSApp.terminate(nil)
     }

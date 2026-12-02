@@ -118,15 +118,27 @@ final class ModHost {
                 guard let self else { return }
                 self.publishQueued = false
                 guard !self.runtimes.isEmpty else { return }
-                self.publish()
-                self.runtimes.values.forEach { $0.queueRender() }
+                // The facts are taken here; the JSON is made on a queue of its own (for every
+                // terminal, with the person's settings and layout read from disk: 5-10 ms a
+                // change, many a second while agents work, on the main thread it held up the
+                // terminal's frames). Then every mod renders, on its own queue.
+                let snapshot = self.snapshot(), data = self.data, runtimes = Array(self.runtimes.values)
+                Self.publishQueue.async {
+                    data.publish(snapshot.values())
+                    runtimes.forEach { $0.queueRender() }
+                }
             }
         }
     }
 
+    private static let publishQueue = DispatchQueue(label: "herdr.mods.publish", qos: .userInitiated)
+
     /// Made now when no mod kept it current (none ran): a mod starting reads it straight away.
     func publishIfStale() {
-        if runtimes.isEmpty || data.isEmpty { publish() }
+        guard runtimes.isEmpty || data.isEmpty else { return }
+        // On the publish queue, after any publish still on it (which would undo this one).
+        let snapshot = snapshot(), data = data
+        Self.publishQueue.sync { data.publish(snapshot.values()) }
     }
 
     /// A mod set shared state: every mod renders again, as in Herdr.
@@ -142,110 +154,25 @@ final class ModHost {
 
     // MARK: Data
 
-    private func publish() {
-        data.publish([
-            "spaces": spacesJSON(), "panes": .array(panesJSON()), "agents": .array(agentsJSON()),
-            "terminals": .array((store?.liveTerminals ?? []).map(\.raw)), "focused": focusedJSON(),
-            "theme": ModTheme.current(dark: dark).json, "settings": settingsJSON(), "layout": layoutJSON(),
-        ])
-    }
-
     private func where_(_ address: String) -> (Space, SpaceTab)? {
-        for s in store?.spaces ?? [] { for t in s.tabs where t.terminals.contains(address) { return (s, t) } }
-        return nil
+        ModSnapshot.where_(address, in: store?.spaces ?? [])
     }
 
     private var activeSpace: Space? {
         selection.flatMap(where_)?.0 ?? store?.spaces.first
     }
 
-    private func spacesJSON() -> JSON {
-        guard let store else { return [] }
-        let active = selection.flatMap(where_)
-        return .array(store.spaces.enumerated().map { i, s in
-            let live = s.tabs.flatMap(\.terminals).filter { store.terminals[$0]?.isLive == true }
-            let cwd = live.first.flatMap { store.terminals[$0]?.cwd } ?? s.folder
-            return [
-                "id": .string(s.id), "index": .number(Double(i)), "name": .string(store.displayName(s)), "named": .bool(!s.name.isEmpty),
-                "folder": .string(s.folder ?? cwd ?? ""), "machine": s.machine.map(JSON.string) ?? .null,
-                "branch": cwd.flatMap(branch).map(JSON.string) ?? .null,
-                "active": .bool(s.id == (active?.0.id ?? store.spaces.first?.id)),
-                "status": store.state(of: s.tabs.flatMap(\.terminals)).map { .string($0.rawValue) } ?? .null,
-                "tabs": .array(s.tabs.map { t in
-                    let liveTab = t.terminals.filter { store.terminals[$0]?.isLive == true }
-                    return [
-                        "id": .string(t.id), "index": .number(Double(t.index)), "name": .string(t.displayName), "named": .bool(!t.name.isEmpty),
-                        "active": .bool(t.id == active?.1.id), "status": store.state(of: liveTab).map { .string($0.rawValue) } ?? .null,
-                        "panes": .number(Double(liveTab.count)), "zoomed": false, "settled": false,
-                        "settled_at": .null, "changed_at": .null, "working_since": .null,
-                    ]
-                }),
-            ]
-        })
-    }
-
-    private func program(_ t: CoreTerminal) -> JSON {
-        ["name": .string(t.agentApp ?? t.program ?? "program"), "shell": .bool(t.isShell)]
-    }
-
-    private func panesJSON() -> [JSON] {
-        guard let store else { return [] }
-        return store.spaces.flatMap { s in
-            s.tabs.flatMap { tab in
-                tab.terminals.compactMap { address -> JSON? in
-                    guard let t = store.terminals[address], t.isLive else { return nil }
-                    return [
-                        "pane": .string("pane:\(address)"), "terminal": .string(address), "tab": .string(tab.id), "space": .string(s.id),
-                        "title": .string(t.displayName), "name": .null, "cwd": t.cwd.map(JSON.string) ?? .null,
-                        "branch": t.cwd.flatMap(branch).map(JSON.string) ?? .null,
-                        "status": t.shownState.map { .string($0.rawValue) } ?? .null, "app": t.agentApp.map(JSON.string) ?? .null,
-                        "program": program(t), "focused": .bool(address == selection), "zoomed": false, "movable": false,
-                    ]
-                }
-            }
-        }
-    }
-
-    private func agentsJSON() -> [JSON] {
-        guard let store else { return [] }
-        return store.spaces.flatMap { s in
-            s.tabs.flatMap { tab in
-                tab.terminals.compactMap { address -> JSON? in
-                    guard let t = store.terminals[address], t.isLive, let state = t.shownState else { return nil }
-                    return [
-                        "address": .string(address), "pane": .string("pane:\(address)"), "space": .string(s.id),
-                        "space_name": .string(store.displayName(s)), "tab": .string(tab.id), "tab_index": .number(Double(tab.index)),
-                        "tab_name": .string(tab.displayName), "status": .string(state.rawValue), "app": t.agentApp.map(JSON.string) ?? .null,
-                        "program": program(t), "title": .string(t.displayName), "pane_name": .null, "seq": .number(Double(t.turn ?? 0)),
-                        "pinned": .bool(t.label("herdr.pinned") != nil), "focused": .bool(address == selection),
-                    ]
-                }
-            }
-        }
-    }
-
-    private func focusedJSON() -> JSON {
-        guard let selection, let t = store?.terminals[selection] else { return .null }
-        let w = where_(selection)
-        return [
-            "space": w.map { .string($0.0.id) } ?? .null, "tab": w.map { .string($0.1.id) } ?? .null,
-            "pane": .string("pane:\(selection)"), "terminal": .string(selection), "cwd": t.cwd.map(JSON.string) ?? .null,
-            "agent": t.agentApp != nil ? .string(selection) : .null, "shown": .string(selection),
-        ]
-    }
-
-    private func settingsJSON() -> JSON {
-        var s = HerdrSettings.load().raw
-        s["dark"] = .bool(dark)
-        s["zoom"] = s["zoom"].isNull ? 1 : s["zoom"]
-        return s
-    }
-
-    /// The person's Herdr layout (the one herdr-app shows); each mod gets it with itself shown
-    /// (`ModData.json`).
-    private func layoutJSON() -> JSON {
-        let url = Self.appHome.appendingPathComponent("layouts/\(data.herdrLayout ?? "main").json")
-        return (try? Data(contentsOf: url)).flatMap { try? JSON.parse($0) } ?? .null
+    /// What mods read, as the store has it now: copies of its values, the space names and the
+    /// branches known so far (asking for the ones that aren't).
+    private func snapshot() -> ModSnapshot {
+        let spaces = store?.spaces ?? [], terminals = store?.terminals ?? [:]
+        // Where the spaces' and panes' terminals are (as Herdr gives them their branches).
+        let placed = spaces.flatMap { $0.tabs.flatMap(\.terminals) }.compactMap { terminals[$0] }.filter(\.isLive)
+        let cwds = Set(placed.compactMap(\.cwd) + spaces.compactMap(\.folder))
+        return ModSnapshot(spaces: spaces, terminals: terminals,
+                           names: Dictionary(uniqueKeysWithValues: spaces.map { ($0.id, store?.displayName($0) ?? $0.name) }),
+                           branches: Dictionary(uniqueKeysWithValues: cwds.compactMap { cwd in branch(cwd).map { (cwd, $0) } }),
+                           selection: selection, dark: dark, theme: ModTheme.current(dark: dark).json, layout: data.herdrLayout)
     }
 
     nonisolated static func show(_ node: inout JSON, mod: String) -> Bool {

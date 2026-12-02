@@ -172,7 +172,10 @@ public final class HerdrStore {
 
     // MARK: Reading
 
-    public var liveTerminals: [CoreTerminal] {
+    public var liveTerminals: [CoreTerminal] { Self.live(terminals) }
+
+    /// The live ones of these terminals, oldest first.
+    public nonisolated static func live(_ terminals: [String: CoreTerminal]) -> [CoreTerminal] {
         terminals.values.filter(\.isLive).sorted { ($0.raw["created_ms"].double ?? 0) < ($1.raw["created_ms"].double ?? 0) }
     }
 

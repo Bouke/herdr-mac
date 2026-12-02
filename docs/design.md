@@ -182,7 +182,9 @@ JavaScriptCore, one context per placed copy:
   folder watches and `render()`, down to the recorded tree. The main thread only draws that
   tree, so a slow mod never holds up a terminal's frames (see Terminals): the Changes panel
   working through a build used to tear the shown terminal. What mods read (`ModData`) is
-  made on the main thread once per change and read from their queues without waiting;
+  made once per change, off the main thread too (`ModSnapshot`: the store's facts are copied
+  on the main thread, the JSON for every terminal is made on a queue), and read from their
+  queues without waiting;
   `run` and `log` go to the main thread without waiting; a mod reads back its own
   `setShared` at once. A render that returns the same tree as before costs nothing more.
 - A mod in a closed panel keeps running, as Herdr keeps a hidden one (the inspector keeps its
@@ -197,6 +199,8 @@ JavaScriptCore, one context per placed copy:
   own copy, first filled from Herdr's `data/<mod>/store.json`).
 - `ModNodeView` draws the recorded tree with SwiftUI, translating GPUI's flex layout
   (stretch, `flex_1`/`min_h(0)`, justify, absolute positioning, percentage widths, scrolling).
+  Its elements are equatable: a new tree redraws only what changed in it (Changes during a
+  build made its whole panel again several times a second, 20 ms each on the main thread).
   `theme()` gives macOS colors under Herdr's names, so mods fit the window.
 - `ModHost` answers the `herdr` API from herdr-mac's own data in herdr.d.ts's shapes; shared
   state is read from herdr-app's `shared.json` (never written); `layout()` returns the

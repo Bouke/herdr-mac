@@ -46,7 +46,7 @@ final class ModInstance {
     // MARK: From the runtime
 
     func show(_ tree: ModNode) {
-        if visible { self.tree = tree } else { waiting = tree }
+        if visible { self.tree = tree; Hitches.changed("ModInstance.tree", name) } else { waiting = tree }
     }
 
     func fail(_ message: String) {
@@ -56,6 +56,7 @@ final class ModInstance {
 
     func appendLog(_ line: String) {
         log.append(line)
+        Hitches.changed("ModInstance.log", name)
         if log.count > 200 { log.removeFirst(log.count - 200) }
     }
 

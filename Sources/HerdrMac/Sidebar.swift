@@ -19,6 +19,7 @@ struct Sidebar: View {
     let closeSpace: (Space) -> Void
 
     var body: some View {
+        let _ = Hitches.rebuilt("Sidebar")
         // Mods placed in the sidebar sit under the list, as a sidebar block does in Herdr.
         VStack(spacing: 0) {
             // Switching tabs (keys, ⌘W, a tab that ended) brings the new one into view;
@@ -183,6 +184,7 @@ struct SpaceHeader: View {
     static let alwaysShown = ProcessInfo.processInfo.environment["HERDR_MAC_SHOW_HOVER"] != nil
 
     var body: some View {
+        let _ = Hitches.rebuilt("SpaceHeader")
         // The state right after the name: a header has other insets than its rows, so a
         // trailing mark never lines up.
         HStack(spacing: 5) {
@@ -412,6 +414,7 @@ struct SpaceStatus: View {
     let addresses: [String]
 
     var body: some View {
+        let _ = Hitches.rebuilt("SpaceStatus")
         StatusMark(state: addresses.compactMap { store.model($0)?.shownState }.min())
     }
 }
@@ -428,6 +431,7 @@ struct TerminalRow: View {
     private var paneName: String? { tab?.paneNames[terminal.address] }
 
     var body: some View {
+        let _ = Hitches.rebuilt("TerminalRow")
         HStack(spacing: 8) {
             ProgramIcon(terminal: terminal)
             VStack(alignment: .leading, spacing: 1) {
@@ -482,6 +486,7 @@ struct ProgramIcon: View {
     let terminal: TerminalModel
 
     var body: some View {
+        let _ = Hitches.rebuilt("ProgramIcon")
         Group {
             if let icon = ProgramIcons.icon(app: terminal.agentApp, program: terminal.isShell ? nil : terminal.program) {
                 Image(nsImage: icon.image)
@@ -568,6 +573,7 @@ struct StatusMark: View {
     let state: AgentState?
 
     var body: some View {
+        let _ = Hitches.rebuilt("StatusMark")
         switch state {
         case .blocked:
             // Still, as Mac badges are: the notification and the Dock call for attention.

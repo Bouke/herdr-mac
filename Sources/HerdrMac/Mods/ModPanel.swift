@@ -16,6 +16,7 @@ struct ModSlot: View {
     private var shown: Bool { place != .panel || showMods }
 
     var body: some View {
+        let _ = Hitches.rebuilt("ModSlot")
         Group {
             if let instance {
                 if let error = instance.error {
@@ -79,6 +80,7 @@ struct ModPanel: View {
     @AppStorage("modPanel.showLog") private var showLog = false
 
     var body: some View {
+        let _ = Hitches.rebuilt("ModPanel")
         let mods = places.panel
         let current = mods.contains(selected) ? selected : mods.first
         VStack(alignment: .leading, spacing: 0) {
@@ -138,6 +140,7 @@ struct SidebarMods: View {
     @Environment(ModPlaces.self) private var places
 
     var body: some View {
+        let _ = Hitches.rebuilt("SidebarMods")
         if !places.sidebar.isEmpty {
             VStack(spacing: 0) {
                 ForEach(places.sidebar, id: \.self) { ModSlot(mod: $0, place: .sidebar) }

@@ -35,6 +35,7 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let _ = Hitches.rebuilt("ContentView")
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 400)
@@ -368,6 +369,7 @@ struct WindowTitle: ViewModifier {
     let terminal: TerminalModel?
 
     func body(content: Content) -> some View {
+        let _ = Hitches.rebuilt("WindowTitle")
         content
             .navigationTitle(terminal?.displayName ?? "Herdr")
             .navigationSubtitle(subtitle)
@@ -390,6 +392,7 @@ struct WindowToolbar: ViewModifier {
     private let updater = Updater.shared
 
     func body(content: Content) -> some View {
+        let _ = Hitches.rebuilt("WindowToolbar")
         content.toolbar {
             if updater.available != nil {
                 ToolbarItem(placement: .primaryAction) {

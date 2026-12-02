@@ -37,7 +37,7 @@ public final class HerdrStore {
     private func mergeSpaces() {
         let placed = Set(documentSpaces.flatMap { $0.tabs.flatMap(\.terminals) })
         let merged = HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed))
-        if merged != spaces { spaces = merged }
+        if merged != spaces { spaces = merged; Hitches.changed("store.spaces") }
     }
     public private(set) var documentVersion: Int = 0
     /// Herdr's document has been read (since connecting): spaces and tabs are in their order.
@@ -115,7 +115,7 @@ public final class HerdrStore {
             guard self.client === client else { return }
             guard let channel = sub["channel"].int.map(UInt32.init) else { throw HcError("subscribe returned no channel") }
             events.reset(snapshot: sub)
-            terminals = events.byAddress
+            terminals = events.byAddress; Hitches.changed("store.terminals")
             connection = .connected(version: client.version)
             client.route(channel: channel) { [weak self] item in
                 self?.onMain(client) { $0.receive(item, from: client, channel: channel) }
@@ -133,7 +133,7 @@ public final class HerdrStore {
             client.credit(channel: channel, bytes: bytes.count)
             let pushed = events.push(bytes)
             if pushed.terminals {
-                terminals = events.byAddress
+                terminals = events.byAddress; Hitches.changed("store.terminals")
                 if !onStarted.isEmpty {
                     for t in terminals.values where t.isLive {
                         if let tab = t.label("herdr.tab"), let tell = onStarted.removeValue(forKey: tab) { tell(t.address) }
@@ -262,7 +262,7 @@ public final class HerdrStore {
         // one) arrives, and a pending tab until Herdr writes it into its document.
         events.provisional(["address": .string(address), "state": "live", "cwd": .string(cwd), "labels": labels,
                             "created_ms": .number(Date().timeIntervalSince1970 * 1000)])
-        terminals = events.byAddress
+        terminals = events.byAddress; Hitches.changed("store.terminals")
         pendingTabs.append(PendingTab(space: spaceID, folder: cwd, tab: SpaceTab(id: tabID, name: "", index: 0, terminals: [address])))
         onStarted.removeValue(forKey: tabID)?(address)
         // Shown and selectable now; Herdr's document follows (reconcile adopts it if this fails),

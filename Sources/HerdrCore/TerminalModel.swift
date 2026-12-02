@@ -33,18 +33,20 @@ public final class TerminalModel {
     }
 
     func update(_ t: CoreTerminal) {
-        set(\.isLive, t.isLive)
-        set(\.displayName, t.displayName)
-        set(\.cwd, t.cwd)
-        set(\.program, t.program)
-        set(\.agentApp, t.agentApp)
-        set(\.shownState, t.shownState)
-        set(\.agentMessage, t.agentMessage)
-        set(\.needsSeen, t.needsSeen)
-        set(\.isShell, t.isShell)
+        set(\.isLive, t.isLive, "isLive")
+        set(\.displayName, t.displayName, "displayName")
+        set(\.cwd, t.cwd, "cwd")
+        set(\.program, t.program, "program")
+        set(\.agentApp, t.agentApp, "agentApp")
+        set(\.shownState, t.shownState, "shownState")
+        set(\.agentMessage, t.agentMessage, "agentMessage")
+        set(\.needsSeen, t.needsSeen, "needsSeen")
+        set(\.isShell, t.isShell, "isShell")
     }
 
-    private func set<T: Equatable>(_ key: ReferenceWritableKeyPath<TerminalModel, T>, _ value: T) {
-        if self[keyPath: key] != value { self[keyPath: key] = value }
+    private func set<T: Equatable>(_ key: ReferenceWritableKeyPath<TerminalModel, T>, _ value: T, _ name: String) {
+        guard self[keyPath: key] != value else { return }
+        self[keyPath: key] = value
+        Hitches.changed("TerminalModel.\(name)", address)
     }
 }

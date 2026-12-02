@@ -209,6 +209,7 @@ struct ModNodeView: View, Equatable {
     }
 
     var body: some View {
+        let _ = Hitches.rebuilt("ModNodeView")
         if let text = node.text {
             textView(text, inherited)
                 .frame(maxWidth: stretch ? .infinity : nil, alignment: inherited.align)

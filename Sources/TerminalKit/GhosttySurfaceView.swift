@@ -37,6 +37,10 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
                 return ghostty_surface_new(app, &config)
             }
         }
+        // libghostty starts a surface focused, and reports that the moment the relay turns
+        // focus reports on: a hidden copy then took the terminal's size from the window
+        // showing it (another HerdrMac's, herdr-app's). Unfocused until it has the keyboard.
+        syncFocus(firstResponder: false)
         updateTrackingAreas()
         registerForDraggedTypes(Self.dropTypes)
         setColorScheme(dark: GhosttyRuntime.shared.dark)

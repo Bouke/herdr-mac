@@ -90,6 +90,11 @@ final class State: @unchecked Sendable {
     var channel: UInt32?
     var focused = active
     var automatic = false
+    /// The surface may show less than the terminal has: it was a size of its own while it
+    /// didn't hold the terminal's (another window's size, or none). What the program wrote
+    /// past its edge never arrived, and coming back to the terminal's size doesn't bring it
+    /// back: the program only redraws when the size changes for it.
+    var stale = false
 }
 let state = State()
 
@@ -129,34 +134,50 @@ do {
     }
 }
 
+/// Opens the stream. `takeSize`: with the surface's size (the shown one, or one taking
+/// focus), else `resumed`. `fresh`: in place of the current stream, on a surface that shows
+/// less than the terminal has: its screen and history go, the first paint brings both back.
+func attach(takeSize: Bool, fresh: Bool = false) async throws {
+    let s = size()
+    var params: JSON = ["terminal": .string(address), "cols": .number(Double(s.cols)), "rows": .number(Double(s.rows)),
+                        "history": .number(Double(history))]
+    if !takeSize { params["resumed"] = true }
+    if let display = facts.json { params["display"] = display; told = facts }
+    let result = try await client.call("terminal.attach", params)
+    guard let channel = result["channel"].int.map(UInt32.init) else { finish(1, "herdr-mac-attach: no channel") }
+    let old = state.lock.withLock {
+        defer {
+            state.channel = channel
+            state.automatic = automaticInput && result["automatic_input"].bool == true
+            // Resumed at another size: the first paint is cut to this one.
+            if !takeSize { state.stale = result["terminal"]["cols"].int != Int(s.cols) || result["terminal"]["rows"].int != Int(s.rows) }
+        }
+        return state.channel
+    }
+    if let old { client.closeStream(channel: old) }
+    if fresh { write(Data("\u{1b}[?1049l\u{1b}[H\u{1b}[2J\u{1b}[3J".utf8)) }
+    client.route(channel: channel) { item in
+        // A replaced stream's last bytes don't reach the surface.
+        guard state.lock.withLock({ state.channel == channel }) else { return }
+        switch item {
+        case .data(let bytes):
+            write(bytes)
+            // A program turning focus reports off would leave us blind to focus: keep them on
+            // (herdr-core still decides what the program itself is told).
+            if bytes.range(of: focusOff) != nil { write(focusOn) }
+            if bytes.range(of: DisplayReport.schemeOff) != nil { write(DisplayReport.schemeOn) }
+            client.credit(channel: channel, bytes: bytes.count)
+        case .closed, .lost:
+            finish(0)
+        }
+    }
+    if takeSize { send(.focus, Data([1])) }
+}
+
 let attachDone = DispatchSemaphore(value: 0)
 Task.detached {
     do {
-        let s = size()
-        var params: JSON = ["terminal": .string(address), "cols": .number(Double(s.cols)), "rows": .number(Double(s.rows)),
-                            "history": .number(Double(history))]
-        if !active { params["resumed"] = true }
-        if let display = facts.json { params["display"] = display; told = facts }
-        let result = try await client.call("terminal.attach", params)
-        guard let channel = result["channel"].int.map(UInt32.init) else { finish(1, "herdr-mac-attach: no channel") }
-        state.lock.withLock {
-            state.channel = channel
-            state.automatic = automaticInput && result["automatic_input"].bool == true
-        }
-        client.route(channel: channel) { item in
-            switch item {
-            case .data(let bytes):
-                write(bytes)
-                // A program turning focus reports off would leave us blind to focus: keep them on
-                // (herdr-core still decides what the program itself is told).
-                if bytes.range(of: focusOff) != nil { write(focusOn) }
-                if bytes.range(of: DisplayReport.schemeOff) != nil { write(DisplayReport.schemeOn) }
-                client.credit(channel: channel, bytes: bytes.count)
-            case .closed, .lost:
-                finish(0)
-            }
-        }
-        if active { send(.focus, Data([1])) }
+        try await attach(takeSize: active)
         attachDone.signal()
     } catch {
         finish(1, "herdr-mac-attach: \(address): \(error)")
@@ -168,7 +189,10 @@ client.onLost { finish(0) }
 signal(SIGWINCH, SIG_IGN)
 let winch = DispatchSource.makeSignalSource(signal: SIGWINCH, queue: .global())
 winch.setEventHandler {
-    state.lock.lock(); let focused = state.focused; state.lock.unlock()
+    let focused = state.lock.withLock {
+        if !state.focused && state.channel != nil { state.stale = true }
+        return state.focused
+    }
     if focused { sendSize() }
 }
 winch.resume()
@@ -205,13 +229,23 @@ while true {
         send(.facts, json.data())
     }
     // Focus reports from the surface: herdr-core hears them as FOCUS, the program never sees
-    // them raw. Focus in also takes the size, as a click does in herdr-app.
+    // them raw. Focus in also takes the size, as a click does in herdr-app; a surface that
+    // shows less than the terminal has attaches again, for a fresh paint at its size.
     for (report, on) in [(focusIn, true), (focusOut, false)] {
         while let r = data.range(of: report) {
             data.removeSubrange(r)
-            state.lock.lock(); state.focused = on; state.lock.unlock()
+            let stale = state.lock.withLock {
+                state.focused = on
+                defer { if on { state.stale = false } }
+                return on && state.stale
+            }
             send(.focus, Data([on ? 1 : 0]))
-            if on { sendSize(); write(DisplayReport.query) }
+            if stale {
+                Task.detached {
+                    do { try await attach(takeSize: true, fresh: true) } catch { finish(1, "herdr-mac-attach: \(address): \(error)") }
+                }
+            } else if on { sendSize() }
+            if on { write(DisplayReport.query) }
         }
     }
     guard !data.isEmpty else { continue }

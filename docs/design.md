@@ -173,6 +173,16 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
 herdr-mac runs the person's Herdr mods (`~/.config/herdr-app/mods/*/main.js`) unchanged, in
 JavaScriptCore, one context per placed copy:
 
+- Each copy runs on a queue of its own (`ModRuntime`): its JavaScript, timers, programs,
+  folder watches and `render()`, down to the recorded tree. The main thread only draws that
+  tree, so a slow mod never holds up a terminal's frames (see Terminals): the Changes panel
+  working through a build used to tear the shown terminal. What mods read (`ModData`) is
+  made on the main thread once per change and read from their queues without waiting;
+  `run` and `log` go to the main thread without waiting; a mod reads back its own
+  `setShared` at once. A render that returns the same tree as before costs nothing more.
+- A mod runs only while its place is shown: SwiftUI keeps a closed inspector's content
+  alive, so the panel's content is only there while it's open.
+
 - `ModSource` rewrites `import`/`export` into a function the host calls.
 - A prelude provides "gpui-kit lite": elements record their builder calls (`div()`,
   `h_flex()`, `.px(14)`, `.bg(...)`, `.hover(...)`, `.on_click(...)`), plus `cx` (timers,

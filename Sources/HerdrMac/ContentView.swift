@@ -41,8 +41,7 @@ struct ContentView: View {
         } detail: {
             detail
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle)
+        .modifier(WindowTitle(terminal: selectedTerminal))
         .inspector(isPresented: $showMods) {
             // Kept while closed (as SwiftUI keeps it, and Herdr keeps a hidden mod running),
             // so it opens at once; its mod's trees wait while it's closed (`ModSlot`).
@@ -246,15 +245,6 @@ struct ContentView: View {
         return store.spaces.first { $0.tabs.contains { $0.terminals.contains(selection) } } ?? store.spaces.first
     }
 
-    private var title: String { selectedTerminal?.displayName ?? "Herdr" }
-
-    private var subtitle: String {
-        guard let t = selectedTerminal else { return "" }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let cwd = t.cwd.map { $0.hasPrefix(home) ? "~" + $0.dropFirst(home.count) : $0 } ?? ""
-        return [t.agentApp ?? t.program, cwd].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     /// The terminal shown last, to show again after a restart. A test copy (with the
     /// harness's HERDR_MAC_ONLY_TYPE_IN) keeps its own, so it never moves the person's.
     static let shownKey = ProcessInfo.processInfo.environment["HERDR_MAC_ONLY_TYPE_IN"] == nil
@@ -367,6 +357,27 @@ struct ContentView: View {
             }
             catch { self.error = "\(error)" }
         }
+    }
+}
+
+/// The window's title and subtitle (the shown terminal's name, program and folder), apart from
+/// ContentView: read there, every title change (Claude Code animates its title while it works)
+/// made the whole window again, holding the main thread 20-30 ms each time, long enough for
+/// libghostty to draw into the frame still on screen (a tear; see docs/design.md, Terminals).
+struct WindowTitle: ViewModifier {
+    let terminal: TerminalModel?
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(terminal?.displayName ?? "Herdr")
+            .navigationSubtitle(subtitle)
+    }
+
+    private var subtitle: String {
+        guard let t = terminal else { return "" }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let cwd = t.cwd.map { $0.hasPrefix(home) ? "~" + $0.dropFirst(home.count) : $0 } ?? ""
+        return [t.agentApp ?? t.program, cwd].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

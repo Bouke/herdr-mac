@@ -24,7 +24,7 @@ TMP=$(mktemp -d -t herdr-mac-publish.XXXXXX)
 # A debug build goes together in the temporary folder: one debug app on disk is the test
 # copy, and macOS opens any registered copy of a bundle id (a notification clicked).
 APP=build/release/HerdrMac.app
-[ "$CONFIG" = debug ] && APP=$TMP/HerdrMac.app
+[ "$CONFIG" = debug ] && APP=$TMP/HerdrMacDebug.app
 APP=$APP BUILD=$BUILD scripts/bundle.sh "$CONFIG" >/dev/null
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$TMP/HerdrMac.zip"
 [ "$CONFIG" = debug ] && rm -rf "$APP"

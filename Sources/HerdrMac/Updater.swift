@@ -94,7 +94,9 @@ final class Updater {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HerdrMac-update-\(release.build)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try await run("/usr/bin/ditto", ["-x", "-k", release.zip.path, dir.path])
-        let app = dir.appendingPathComponent("HerdrMac.app")
+        // HerdrMac.app or HerdrMacDebug.app: the bundle id below says whether it's this app.
+        guard let app = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?
+            .first(where: { $0.pathExtension == "app" }) else { throw UpdateError("the zip doesn't hold HerdrMac") }
         let info = Bundle(url: app)?.infoDictionary
         guard info?["CFBundleIdentifier"] as? String == bundleID else { throw UpdateError("the zip doesn't hold HerdrMac") }
         guard Int(info?["CFBundleVersion"] as? String ?? "") == release.build else { throw UpdateError("the zip isn't build \(release.build)") }

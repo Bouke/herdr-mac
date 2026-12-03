@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds HerdrMac and wraps it in build/<config>/HerdrMac.app. `scripts/bundle.sh [debug|release]`.
+# Builds HerdrMac and wraps it in build/release/HerdrMac.app, or build/debug/HerdrMacDebug.app.
+# `scripts/bundle.sh [debug|release]`.
 # One folder per config: a debug build is an app of its own (its own bundle id), and macOS
 # (Notifications, LaunchServices) remembers apps by where they are; one path holding both
 # showed the release under the debug build's name.
@@ -11,7 +12,11 @@ cd "$ROOT"
 swift build -c "$CONFIG" --product HerdrMac
 swift build -c "$CONFIG" --product herdr-mac-attach
 BIN=$(swift build -c "$CONFIG" --show-bin-path)/HerdrMac
-APP=${APP:-build/$CONFIG/HerdrMac.app}
+# A debug build has a name of its own: it sits next to the release in Applications, and the
+# menu bar and Activity Monitor tell them apart.
+BUNDLE=HerdrMac
+[ "$CONFIG" = debug ] && BUNDLE=HerdrMacDebug
+APP=${APP:-build/$CONFIG/$BUNDLE.app}
 # Version from VERSION; the build number (date and time) orders releases for auto-update.
 VERSION=$(cat VERSION)
 BUILD=${BUILD:-$(date +%Y%m%d%H%M)}
@@ -42,7 +47,7 @@ cat > "$APP/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>HerdrMac</string>
+  <key>CFBundleName</key><string>$BUNDLE</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>$ID</string>
   <key>CFBundleExecutable</key><string>HerdrMac</string>

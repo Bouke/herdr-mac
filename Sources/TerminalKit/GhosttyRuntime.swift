@@ -205,6 +205,24 @@ public final class GhosttyRuntime {
             let hidden = action.action.mouse_visibility == GHOSTTY_MOUSE_HIDDEN
             DispatchQueue.main.async { NSCursor.setHiddenUntilMouseMoves(hidden) }
             return true
+        // Find (TerminalFind): Ghostty's search thread reports what it found.
+        case GHOSTTY_ACTION_START_SEARCH:
+            guard target.tag == GHOSTTY_TARGET_SURFACE, let view = view(ghostty_surface_userdata(target.target.surface)) else { return false }
+            let words = action.action.start_search.needle.map { String(cString: $0) } ?? ""
+            DispatchQueue.main.async { MainActor.assumeIsolated { view.find?.started(with: words) } }
+            return true
+        case GHOSTTY_ACTION_END_SEARCH:
+            return true
+        case GHOSTTY_ACTION_SEARCH_TOTAL:
+            guard target.tag == GHOSTTY_TARGET_SURFACE, let view = view(ghostty_surface_userdata(target.target.surface)) else { return false }
+            let total = action.action.search_total.total
+            DispatchQueue.main.async { MainActor.assumeIsolated { view.find?.found(total: total >= 0 ? total : nil) } }
+            return true
+        case GHOSTTY_ACTION_SEARCH_SELECTED:
+            guard target.tag == GHOSTTY_TARGET_SURFACE, let view = view(ghostty_surface_userdata(target.target.surface)) else { return false }
+            let selected = action.action.search_selected.selected
+            DispatchQueue.main.async { MainActor.assumeIsolated { view.find?.found(selected: selected >= 0 ? selected : nil) } }
+            return true
         case GHOSTTY_ACTION_RING_BELL:
             // As Ghostty: no sound, the Dock icon bounces once while the app is behind.
             // Agents waiting for the person sound through their notification (Alerts).

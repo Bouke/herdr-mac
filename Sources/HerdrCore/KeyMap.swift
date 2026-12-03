@@ -112,13 +112,14 @@ public enum KeyAction: Equatable, Sendable {
 /// where `keys.json` opens a Herdr mod for it.
 public struct KeyMap: Equatable, Sendable {
     /// herdr-mac's defaults: Herdr's own keys, ⌘↩ for full screen as in iTerm, and ⇧⌘I to
-    /// rename a tab as Terminal.app's Edit Title (⌥⇧⌘I its space).
+    /// rename a tab as Terminal.app's Edit Title (⌥⇧⌘I its space), ⌘F to find in the terminal.
     public static let defaults: [String: String] = {
         var d = ["cmd-t": "tab.new", "cmd-shift-t": "terminal.open", "cmd-n": "space.new", "cmd-w": "tab.close",
                  "cmd-enter": "fullscreen.toggle", "cmd-ctrl-f": "fullscreen.toggle", "fn-f": "fullscreen.toggle",
                  "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev", "cmd-shift-]": "tab.next", "cmd-shift-[": "tab.prev",
                  "cmd-alt-]": "space.next", "cmd-alt-[": "space.prev", "cmd-]": "agent.next", "cmd-[": "agent.prev",
-                 "cmd-shift-i": "tab.rename", "cmd-alt-shift-i": "space.rename"]
+                 "cmd-shift-i": "tab.rename", "cmd-alt-shift-i": "space.rename",
+                 "cmd-f": "terminal.search"]
         for n in 1...9 { d["cmd-\(n)"] = "tab.select:\(n)"; d["ctrl-\(n)"] = "space.select:\(n)" }
         return d
     }()
@@ -128,7 +129,7 @@ public struct KeyMap: Equatable, Sendable {
         "tab.new", "terminal.open", "space.new", "tab.close", "tab.next", "tab.prev", "tab.select", "space.next", "space.prev",
         "space.select", "agent.next", "agent.prev", "fullscreen.toggle", "app.quit", "app.hide", "app.hide_others",
         "window.minimize", "terminal.copy", "terminal.paste", "terminal.select_all", "terminal.paste_image",
-        "tab.rename", "space.rename", "pane.rename",
+        "tab.rename", "space.rename", "pane.rename", "terminal.search",
     ]
 
     let user: [KeyCombo: KeyAction]

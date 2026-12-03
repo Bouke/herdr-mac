@@ -10,6 +10,8 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     public var onClose: (() -> Void)?
     /// The terminal's folder now, for links to relative paths.
     public var workingDirectory: (() -> String?)?
+    /// Its find bar (⌘F), which Ghostty's search answers.
+    public internal(set) weak var find: TerminalFind?
 
     private var markedText = NSMutableAttributedString()
     private var keyTextAccumulator: [String]?
@@ -278,7 +280,8 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     @objc public func paste(_ sender: Any?) { perform("paste_from_clipboard") }
     @objc public override func selectAll(_ sender: Any?) { perform("select_all") }
 
-    private func perform(_ action: String) {
+    /// One of Ghostty's binding actions ("copy_to_clipboard", "search:words").
+    func perform(_ action: String) {
         guard let surface else { return }
         _ = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
     }

@@ -83,6 +83,15 @@ enum DebugHarness {
         NSApp.keyWindow ?? NSApp.windows.first { $0.isVisible && $0.frame.height > 100 }
     }
 
+    /// The terminal on screen in the window.
+    @MainActor private static var shownSurface: GhosttySurfaceView? {
+        func search(_ v: NSView) -> GhosttySurfaceView? {
+            if let s = v as? GhosttySurfaceView, !s.isHidden { return s }
+            return v.subviews.lazy.compactMap(search).first
+        }
+        return window?.contentView.flatMap(search)
+    }
+
     // MARK: Snapshot
 
     private typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
@@ -143,7 +152,7 @@ enum DebugHarness {
             window?.makeKeyAndOrderFront(nil)
             delay = 0.8
         case "wait": delay = (Double(arg) ?? 300) / 1000
-        case "log": log.append("\(arg): selection=\(selection ?? "nil") key=\(NSApp.keyWindow != nil) responder=\(type(of: window?.firstResponder as Any))"); delay = 0
+        case "log": log.append("\(arg): selection=\(selection ?? "nil") key=\(NSApp.keyWindow != nil) responder=\(window?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil")"); delay = 0
         case "nav":
             let nav: Navigation? = switch arg {
             case "tabNext": .tabNext
@@ -388,6 +397,17 @@ enum DebugHarness {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(k) * every / 1000) { usleep(UInt32(ms * 1000)) }
             }
             delay = 0
+        case "find", "findnext", "findprev", "findclose":
+            // find [words]: the shown terminal's find bar as ⌘F and typing would; then the count.
+            guard let find = shownSurface?.find else { finish("no shown terminal"); return }
+            switch cmd {
+            case "find": find.open(); if !arg.isEmpty { find.needle = arg }
+            case "findnext": find.next()
+            case "findprev": find.previous()
+            default: find.close()
+            }
+            delay = 0.6
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { log.append("\(cmd) \(arg): shown=\(find.shown) needle=\(find.needle) \(find.count)") }
         case "wtitle": log.append("wtitle: \(window?.title ?? "nil") / \(window?.subtitle ?? "nil")"); delay = 0
         case "surfaceshot":
             log.append("surfaceshot: " + TearProbe.snapshot(to: tmp.appendingPathComponent("herdr-mac-surface-\(arg).png").path))
@@ -467,6 +487,9 @@ enum DebugHarness {
             log.append("trace: " + (traces.isEmpty ? "(nothing)" : traces.joined(separator: " | ")))
             traces = []
             delay = 0
+        case "cameforward":
+            // As if the app came forward again (without taking focus from the person).
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
         case "post":
             // Into the app's event queue, the way real keys arrive (run loop, then sendEvent).
             guard let (code, chars, flags) = combo(arg), let window else { finish("bad key: \(arg)"); return }

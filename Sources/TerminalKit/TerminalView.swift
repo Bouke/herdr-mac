@@ -4,8 +4,8 @@ import SwiftUI
 /// A herdr-core terminal, live in libghostty. The surface runs `herdr-mac-attach` (shipped
 /// next to the app's executable), which shares the terminal politely with other windows:
 /// it takes the terminal's size only while this surface has keyboard focus. Removing the
-/// view ends only the attach; the terminal keeps running in herdr-core.
-public struct TerminalView: NSViewRepresentable {
+/// view ends only the attach; the terminal keeps running in herdr-core. With its find bar (⌘F).
+public struct TerminalView: View {
     let address: String
     let hcPath: String
     let observe: Bool
@@ -30,14 +30,38 @@ public struct TerminalView: NSViewRepresentable {
         self.onDetach = onDetach
     }
 
+    @State private var find = TerminalFind()
+
+    public var body: some View {
+        Surface(address: address, hcPath: hcPath, observe: observe, active: active,
+                keyboard: keyboard && !find.typing, cwd: cwd, find: find, onDetach: onDetach)
+            .overlay(alignment: .topTrailing) {
+                if find.shown { FindBar(find: find) }
+            }
+            // The shown one's, for the Find menu; in the background so the surface keeps its place.
+            .background { if active { Color.clear.focusedSceneValue(\.terminalFind, find) } }
+    }
+
     static var relay: String? {
         let path = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/herdr-mac-attach").path
         return FileManager.default.isExecutableFile(atPath: path) ? path : nil
     }
+}
 
-    public func makeNSView(context: Context) -> GhosttySurfaceView {
+/// The libghostty surface itself.
+private struct Surface: NSViewRepresentable {
+    let address: String
+    let hcPath: String
+    let observe: Bool
+    let active: Bool
+    let keyboard: Bool
+    let cwd: () -> String?
+    let find: TerminalFind
+    let onDetach: () -> Void
+
+    func makeNSView(context: Context) -> GhosttySurfaceView {
         let command: [String]
-        if !observe, let relay = Self.relay {
+        if !observe, let relay = TerminalView.relay {
             command = [relay, "--hc", hcPath] + (active ? ["--active"] : []) + [address]
         } else {
             command = [hcPath, "attach", "--history", "5000"] + (observe ? ["--observe"] : []) + [address]
@@ -45,12 +69,14 @@ public struct TerminalView: NSViewRepresentable {
         let view = GhosttySurfaceView(command: command)
         view.onClose = onDetach
         view.workingDirectory = cwd
+        view.find = find
+        find.surface = view
         view.setVisible(active)
         view.wantsKeyboard = active && keyboard
         return view
     }
 
-    public func updateNSView(_ view: GhosttySurfaceView, context: Context) {
+    func updateNSView(_ view: GhosttySurfaceView, context: Context) {
         view.onClose = onDetach
         view.workingDirectory = cwd
         view.setVisible(active)
@@ -58,7 +84,7 @@ public struct TerminalView: NSViewRepresentable {
         view.wantsKeyboard = active && keyboard
     }
 
-    public static func dismantleNSView(_ view: GhosttySurfaceView, coordinator: ()) {
+    static func dismantleNSView(_ view: GhosttySurfaceView, coordinator: ()) {
         view.onClose = nil
         view.close()
     }

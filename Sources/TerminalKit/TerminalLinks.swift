@@ -11,6 +11,7 @@ import HerdrCore
 enum TerminalLinks {
     static func open(_ text: String, kind: ghostty_action_open_url_kind_e, cwd: String?) {
         if kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8 { return untrusted(text) }
+        let text = withoutSentenceEnd(text, cwd: cwd)
         let file = UntrustedURL.fileURL(text, cwd: cwd)
         // "README.md:42" parses as a URL with a scheme; a file that's there is a path.
         let scheme = URL(string: text)?.scheme
@@ -18,6 +19,15 @@ enum TerminalLinks {
         guard !UntrustedURL.containsUnsafeCharacters(text) else { return untrusted(text) }
         guard FileManager.default.fileExists(atPath: file.path) else { return NSSound.beep() }
         untrusted(file.absoluteString)
+    }
+
+    /// Ghostty's path pattern keeps what ends a sentence ("see /tmp/run.ps1." or "(in ~/a.md)"),
+    /// unlike its URL pattern: the path without it, when only that one is there.
+    static func withoutSentenceEnd(_ text: String, cwd: String?) -> String {
+        let trimmed = String(text.reversed().drop { ".,;:!?)]}'\"".contains($0) }.reversed())
+        guard trimmed != text, !trimmed.isEmpty else { return text }
+        let exists = { FileManager.default.fileExists(atPath: UntrustedURL.fileURL($0, cwd: cwd).path) }
+        return !exists(text) && exists(trimmed) ? trimmed : text
     }
 
     private static func untrusted(_ value: String) {

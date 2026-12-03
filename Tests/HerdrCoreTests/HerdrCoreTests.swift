@@ -235,6 +235,19 @@ import Testing
     #expect(HerdrDocument.moving(tab: "tb1", to: "sp9", at: nil, in: doc) == nil)
 }
 
+@Test func aMovedSpaceTakesTheOthersPlace() throws {
+    let doc = try JSON.parse(Data("""
+    {"spaces": [{"id": "sp1", "tabs": []}, {"id": "sp2", "tabs": []}, {"id": "sp3", "tabs": []}], "other": 1}
+    """.utf8))
+    func order(_ value: JSON?) -> [String] { value.map { HerdrDocument.spaces(from: $0).map(\.id) } ?? [] }
+    #expect(order(HerdrDocument.moving(space: "sp1", onto: "sp2", in: doc)) == ["sp2", "sp1", "sp3"], "from above: after it")
+    #expect(order(HerdrDocument.moving(space: "sp3", onto: "sp1", in: doc)) == ["sp3", "sp1", "sp2"], "from below: before it")
+    #expect(order(HerdrDocument.moving(space: "sp1", onto: "sp3", in: doc)) == ["sp2", "sp3", "sp1"], "onto the last: to the end")
+    #expect(HerdrDocument.moving(space: "sp1", onto: "sp1", in: doc) == nil)
+    #expect(HerdrDocument.moving(space: "sp9", onto: "sp1", in: doc) == nil)
+    #expect(HerdrDocument.moving(space: "sp1", onto: "sp2", in: doc)?["other"] == doc["other"], "the rest stays")
+}
+
 @Test func adoptingAndClosingFollowHerdr() throws {
     let doc = try JSON.parse(Data("""
     {"spaces": [

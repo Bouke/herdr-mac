@@ -333,6 +333,11 @@ public final class HerdrStore {
         }
     }
 
+    /// Moves a space to another's place in the sidebar (Herdr's `space.move`).
+    public func moveSpace(_ id: String, onto target: String) async throws {
+        try await editDocument { HerdrDocument.moving(space: id, onto: target, in: $0) }
+    }
+
     /// Moves a tab into a new space of its own, in its first terminal's folder.
     public func moveTabToNewSpace(_ id: String) async throws {
         guard let client else { throw HcError("not connected") }

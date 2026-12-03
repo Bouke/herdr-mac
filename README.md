@@ -30,7 +30,7 @@ open build/release/HerdrMac.app
   Claude Code, Codex and the others Herdr knows that your shell finds, plus any with a
   `run` in programs.json. Its tab closes when the agent ends; if it fails, your shell stays.
   Drag a tab in the sidebar to reorder it or move it to another space (or below the last
-  one, for a space of its own). Click the selected row's name, double-click it, or ⇧⌘I to
+  one, for a space of its own); drag a space by its name onto another to take its place. Click the selected row's name, double-click it, or ⇧⌘I to
   rename a tab; a space by right-clicking it or ⌥⇧⌘I. Right-click a row or a space for
   Move To, New Tab With, Close Tab and Close Space; fold a space as in Mail. Closed spaces are under File → Open Recent, and the
   app opens on the terminal you left. herdr-app needn't run: herdr-mac keeps Herdr's spaces

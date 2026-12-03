@@ -71,7 +71,8 @@ struct Sidebar: View {
                         if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
                     }
                 } header: {
-                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace).equatable()
+                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace,
+                                moveSpace: moveSpace).equatable()
                 }
             }
             // While a tab is dragged, under the last space: drop it there for a space of its own.
@@ -154,6 +155,15 @@ extension Sidebar {
         }
     }
 
+    /// A space dropped on another: only within its machine, as Herdr's `space.move`.
+    func moveSpace(_ id: String, onto target: Space) {
+        guard store.spaces.first(where: { $0.id == id })?.machine == target.machine else { return }
+        Task {
+            do { try await store.moveSpace(id, onto: target.id) }
+            catch { NSLog("herdr-mac: moving space \(id) failed: \(error)") }
+        }
+    }
+
     func moveToNewSpace(_ id: String) {
         TabDragWatch.shared.dragging = false
         Task {
@@ -180,12 +190,15 @@ struct SpaceHeader: View, Equatable {
     let rename: (Renaming, String?) -> Void
     let newTab: (Space, KnownAgent?) -> Void
     let closeSpace: (Space) -> Void
+    /// A dragged space (by id) dropped on this one.
+    let moveSpace: (String, Space) -> Void
 
     /// Made again only when its space or its rename changed, as `TerminalRow`.
     static func == (a: Self, b: Self) -> Bool {
         a.space == b.space && (a.renaming == .space(a.space.id)) == (b.renaming == .space(b.space.id))
     }
     @State private var hovered = false
+    @State private var dropTarget = false
     /// For screenshots in tests: shown without hovering.
     static let alwaysShown = ProcessInfo.processInfo.environment["HERDR_MAC_SHOW_HOVER"] != nil
 
@@ -222,6 +235,17 @@ struct SpaceHeader: View, Equatable {
         .contentShape(Rectangle())
         // Shown with the system's chevron.
         .background(RowHover(hovered: $hovered))
+        // Dragged by its name onto another space's: it takes that one's place, as in Herdr
+        // (within its machine). The space it lands on shows it.
+        .draggable(SpaceDrag(id: space.id))
+        .dropDestination(for: SpaceDrag.self) { items, _ in
+            guard let id = items.first?.id, id != space.id else { return false }
+            moveSpace(id, space)
+            return true
+        } isTargeted: { dropTarget = $0 }
+        .background {
+            if dropTarget { RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.25)).padding(.horizontal, -6) }
+        }
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
             Button("New Tab") { newTab(space, nil) }
@@ -409,12 +433,21 @@ final class TabDragWatch {
                 if NSEvent.pressedMouseButtons & 1 == 0 {
                     timer.invalidate()
                     self.dragging = false
-                } else if !self.dragging, drags.changeCount != count {
+                } else if !self.dragging, drags.changeCount != count,
+                          drags.types?.contains(NSPasteboard.PasteboardType(SpaceDrag.type.identifier)) != true {
+                    // Not a space: only a tab can go to a space of its own.
                     self.dragging = true
                 }
             }
         }
     }
+}
+
+/// What a dragged space carries: its id, as a type of its own (see `TabDrag`).
+struct SpaceDrag: Codable, Transferable {
+    let id: String
+    static let type = UTType(importedAs: "dev.herdr-mac.space")
+    static var transferRepresentation: some TransferRepresentation { CodableRepresentation(contentType: type) }
 }
 
 /// What a dragged tab carries: its id, as a type of its own, so the terminal (which takes

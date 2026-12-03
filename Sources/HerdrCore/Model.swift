@@ -305,6 +305,16 @@ public enum HerdrDocument {
         return out
     }
 
+    /// Moves a space to another's place (`space.move`, dropped on that one): after it when it
+    /// came from above, before it when from below. Nil when either isn't there.
+    public static func moving(space id: String, onto target: String, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array,
+              let from = spaces.firstIndex(where: { $0["id"].string == id }),
+              let to = spaces.firstIndex(where: { $0["id"].string == target }), from != to else { return nil }
+        spaces.insert(spaces.remove(at: from), at: to)
+        return with(spaces, in: value)
+    }
+
     /// Closes a space with all its tabs (`space.close`). Nil when it isn't there.
     public static func removing(space id: String, in value: JSON) -> JSON? {
         guard let spaces = value["spaces"].array, spaces.contains(where: { $0["id"].string == id }) else { return nil }

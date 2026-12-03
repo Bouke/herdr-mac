@@ -66,11 +66,30 @@ public final class GhosttyRuntime {
         // it runs the relay's notice, never a login shell outside herdr-core. Loaded last, so
         // no `command` in the person's Ghostty config replaces it.
         let fallback = TerminalView.relay.map { ["command = \(Shell.quote($0)) --lost"] } ?? []
-        let text = ([settings.ghosttyConfig(dark: dark, themesDir: themes)] + keys.ghosttyKeybinds() + fallback).joined(separator: "\n")
+        let text = ([settings.ghosttyConfig(dark: dark, themesDir: themes)] + Self.selection(dark: dark) + keys.ghosttyKeybinds() + fallback)
+            .joined(separator: "\n")
         try? text.write(to: herdr, atomically: true, encoding: .utf8)
         ghostty_config_load_file(config, herdr.path)
         ghostty_config_finalize(config)
         return config
+    }
+
+    /// A selection as the Mac shows one (Terminal.app, iTerm, text fields): the highlight color
+    /// from System Settings → Appearance, with text in the color that reads on it. Not only a
+    /// background, as the theme gives: the text kept its own colors, grey on grey.
+    static func selection(dark: Bool) -> [String] {
+        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+        func hex(_ color: NSColor) -> String? {
+            var out: String?
+            appearance.performAsCurrentDrawingAppearance {
+                guard let c = color.usingColorSpace(.sRGB) else { return }
+                out = String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()), Int((c.greenComponent * 255).rounded()),
+                             Int((c.blueComponent * 255).rounded()))
+            }
+            return out
+        }
+        guard let background = hex(.selectedTextBackgroundColor), let foreground = hex(.selectedTextColor) else { return [] }
+        return ["selection-background = \(background)", "selection-foreground = \(foreground)"]
     }
 
     /// Applies new Herdr settings and/or appearance to every terminal, live.
@@ -79,6 +98,11 @@ public final class GhosttyRuntime {
         self.settings = settings
         self.keys = keys
         self.dark = dark
+        reload()
+    }
+
+    /// Makes the config again and gives it to every terminal.
+    private func reload() {
         guard let app, let config = makeConfig() else { return }
         ghostty_app_update_config(app, config)
         if let old = self.config { ghostty_config_free(old) }
@@ -128,6 +152,10 @@ public final class GhosttyRuntime {
         // files, dropping the surface's command: it would run a login shell, not the
         // terminal. Each surface still gets its scheme (GhosttySurfaceView).
         let center = NotificationCenter.default
+        // Another highlight color in System Settings: the selection follows.
+        center.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { GhosttyRuntime.shared.reload() }
+        }
         center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { if let app = GhosttyRuntime.shared.app { ghostty_app_set_focus(app, true) } }
         }

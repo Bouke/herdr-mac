@@ -44,6 +44,9 @@ final class ModHost {
 
     @ObservationIgnored let data = ModData()
     @ObservationIgnored private var runtimes: [ObjectIdentifier: ModRuntime] = [:]
+    /// The mods shown, for reloading them when saved.
+    @ObservationIgnored private let instances = NSHashTable<ModInstance>.weakObjects()
+    @ObservationIgnored private var sourceWatch: ModSourceWatch?
     @ObservationIgnored private var publishQueued = false
 
     @ObservationIgnored var store: HerdrStore? {
@@ -67,6 +70,13 @@ final class ModHost {
         loadShared()
         sharedWatcher = FileWatcher(Self.appHome.appendingPathComponent("shared.json")) { [weak self] in
             MainActor.assumeIsolated { self?.loadShared(); self?.changed() }
+        }
+        // Saving a mod's file starts it again in place, as in herdr-app.
+        sourceWatch = ModSourceWatch(Self.appHome.appendingPathComponent("mods")) { [weak self] names in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for instance in self.instances.allObjects where names.contains(instance.name) { instance.reload() }
+            }
         }
     }
 
@@ -99,6 +109,8 @@ final class ModHost {
     }
 
     // MARK: Running mods
+
+    func register(_ instance: ModInstance) { instances.add(instance) }
 
     func register(_ runtime: ModRuntime) {
         runtimes[ObjectIdentifier(runtime)] = runtime

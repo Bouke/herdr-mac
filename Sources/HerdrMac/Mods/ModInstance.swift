@@ -1,6 +1,7 @@
 import Foundation
 import HerdrCore
 import Observation
+import os
 
 /// One running mod, as the window sees it: the tree its `render()` last returned, its error
 /// and log. Its JavaScript runs on a queue of its own (`ModRuntime`). Main thread only.
@@ -16,6 +17,10 @@ final class ModInstance {
 
     @ObservationIgnored private let host: ModHost
     @ObservationIgnored private var runtime: ModRuntime?
+    /// The mod as just saved, starting beside the running one (Herdr's hot reload): it takes
+    /// over once it started; a broken save leaves the running one as it was.
+    @ObservationIgnored private var next: ModRuntime?
+    @ObservationIgnored private var nextTree: ModNode?
     /// Out of sight (a closed panel), the mod keeps running, as Herdr keeps a hidden one, but
     /// its trees wait here instead of redrawing a view nobody sees; shown, the last one goes up.
     @ObservationIgnored var visible = true {
@@ -30,13 +35,30 @@ final class ModInstance {
         let runtime = ModRuntime(name: name, data: host.data, instance: self)
         self.runtime = runtime
         host.register(runtime)
+        host.register(self)
     }
 
     func close() {
+        stop(next)
+        next = nil
+        stop(runtime)
+        runtime = nil
+    }
+
+    private func stop(_ runtime: ModRuntime?) {
         guard let runtime else { return }
         host.unregister(runtime)
         runtime.close()
-        self.runtime = nil
+    }
+
+    /// Its files were saved: start the new version beside this one.
+    func reload() {
+        guard runtime != nil else { return }
+        stop(next)
+        nextTree = nil
+        let started = ModRuntime(name: name, data: host.data, instance: self)
+        next = started
+        host.register(started)
     }
 
     func queueRender() { runtime?.queueRender() }
@@ -45,17 +67,39 @@ final class ModInstance {
 
     // MARK: From the runtime
 
-    func show(_ tree: ModNode) {
+    func show(_ tree: ModNode, from source: ModRuntime) {
+        if source === next { nextTree = tree; return }
+        guard source === runtime else { return }
         if visible { self.tree = tree; Hitches.changed("ModInstance.tree", name) } else { waiting = tree }
     }
 
-    func fail(_ message: String) {
+    func fail(_ message: String, from source: ModRuntime) {
+        if source === next {
+            stop(next)
+            next = nil
+            appendLog("not reloaded, still the version before: \(message)")
+            return
+        }
+        guard source === runtime else { return }
         error = message
         appendLog("error: \(message)")
     }
 
+    /// A runtime made its first tree. The saved version takes over from the running one.
+    func started(_ source: ModRuntime) {
+        guard source === next else { return }
+        stop(runtime)
+        runtime = next
+        next = nil
+        error = nil
+        appendLog("reloaded")
+        if let nextTree { self.nextTree = nil; show(nextTree, from: source) }
+    }
+
     func appendLog(_ line: String) {
         log.append(line)
+        // Also in the system log (Console: subsystem herdr-mac, category mods), for mod authors.
+        Self.logger.info("\(self.name, privacy: .public): \(line, privacy: .public)")
         Hitches.changed("ModInstance.log", name)
         if log.count > 200 { log.removeFirst(log.count - 200) }
     }
@@ -66,6 +110,8 @@ final class ModInstance {
     }
 
     func sharedChanged() { host.sharedChanged() }
+
+    private static let logger = Logger(subsystem: "herdr-mac", category: "mods")
 
     #if DEBUG
     /// Renders per mod and the time they took, for the harness (`modrenders`).

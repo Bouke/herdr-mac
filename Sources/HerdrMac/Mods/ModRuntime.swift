@@ -103,11 +103,13 @@ final class ModRuntime: @unchecked Sendable {
         context.objectForKeyedSubscript("__start").call(withArguments: [folder.appendingPathComponent("main.js").path, "{}"])
         guard !failed else { return }
         render()
+        guard !failed else { return }
+        toMain { $0.started(self) }
     }
 
     private func fail(_ message: String) {
         failed = true
-        toMain { $0.fail(message) }
+        toMain { $0.fail(message, from: self) }
     }
 
     private func render() {
@@ -122,7 +124,7 @@ final class ModRuntime: @unchecked Sendable {
               let s = r.toString(), s != rendered, let json = try? JSON.parse(Data(s.utf8)) else { return }
         rendered = s
         let tree = ModNode(json)
-        toMain { $0.show(tree) }
+        toMain { $0.show(tree, from: self) }
     }
 
     // MARK: The host object (`__host` in JavaScript); every call comes on the queue

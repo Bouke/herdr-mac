@@ -325,7 +325,10 @@ struct ContentView: View {
     private var sidebar: Sidebar {
         Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
                 newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) },
-                inTerminal: runHc, newSpaceOn: { machine in newShell(in: nil, on: machine) })
+                inTerminal: runHc, newSpaceOn: { machine in
+                    // This Mac's: in a folder picked, as New Space… (⌘N); another's: in its home.
+                    if let machine { newShell(in: nil, on: machine) } else { pickingFolder = true }
+                })
     }
 
     /// The agent in the shown tab, if one runs there.

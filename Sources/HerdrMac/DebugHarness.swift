@@ -487,6 +487,12 @@ enum DebugHarness {
             log.append("trace: " + (traces.isEmpty ? "(nothing)" : traces.joined(separator: " | ")))
             traces = []
             delay = 0
+        case "poolstall":
+            // poolstall 8: hold every one of Swift's shared threads that long, as a Task
+            // waiting for a program did (PoolWatch should note it).
+            let seconds = UInt32(arg) ?? 8
+            for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 2) { Task.detached { sleep(seconds) } }
+            delay = 0
         case "cameforward":
             // As if the app came forward again (without taking focus from the person).
             NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)

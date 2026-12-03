@@ -68,6 +68,7 @@ struct MainWindow: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Hitches.start()
+        PoolWatch.start()
         // A bare SwiftPM executable starts as a background process.
         NSApp.setActivationPolicy(.regular)
         // No AppKit window tabs: they'd add their own ⌃⇥ items; tabs here are Herdr's.

@@ -70,19 +70,9 @@ public enum KnownAgents {
     /// The ones this Mac has, asked of the shell they'll run in (with its PATH and, for bash
     /// and zsh, its functions).
     public static func installed(_ agents: [KnownAgent], shell: String = userShell) async -> [KnownAgent] {
-        let found = await Task.detached { () -> Set<String> in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: launcher(shell))
-            p.arguments = ["-l", "-i", "-c", check(agents)]
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            p.standardInput = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return [] }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            return found(in: String(decoding: data, as: UTF8.self))
-        }.value
+        // A login shell that never ends (a profile waiting for input) mustn't keep the list.
+        let output = try? await Subprocess.run(launcher(shell), ["-l", "-i", "-c", check(agents)], timeout: 30)
+        let found = found(in: output?.text ?? "")
         return agents.filter { $0.run.first.map(found.contains) == true }
     }
 

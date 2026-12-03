@@ -205,24 +205,15 @@ final class ModHost {
         let cached = branches[cwd]
         if cached == nil || Date().timeIntervalSince(cached!.at) > 15, !branchPending.contains(cwd) {
             branchPending.insert(cwd)
-            Task.detached {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-                p.arguments = ["-C", cwd, "branch", "--show-current"]
-                let out = Pipe()
-                p.standardOutput = out
-                p.standardError = FileHandle.nullDevice
-                try? p.run()
-                p.waitUntilExit()
-                let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                let branch = p.terminationStatus == 0 && !text.isEmpty ? text : nil
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    let changed = self.branches[cwd]?.branch != branch || self.branches[cwd] == nil
-                    self.branches[cwd] = (branch, Date())
-                    self.branchPending.remove(cwd)
-                    if changed { self.changed() }
-                }
+            Task { [weak self] in
+                let r = try? await Subprocess.run("/usr/bin/git", ["-C", cwd, "branch", "--show-current"], timeout: 10)
+                let text = r?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let branch = r?.code == 0 && !text.isEmpty ? text : nil
+                guard let self else { return }
+                let changed = self.branches[cwd]?.branch != branch || self.branches[cwd] == nil
+                self.branches[cwd] = (branch, Date())
+                self.branchPending.remove(cwd)
+                if changed { self.changed() }
             }
         }
         return cached?.branch

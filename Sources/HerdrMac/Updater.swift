@@ -67,7 +67,7 @@ final class Updater {
         let bundleID = Bundle.main.bundleIdentifier
         Task.detached {
             do {
-                let new = try Self.unpack(release, bundleID: bundleID)
+                let new = try await Self.unpack(release, bundleID: bundleID)
                 _ = try FileManager.default.replaceItemAt(current, withItemAt: new)
                 await MainActor.run { Self.relaunch(current) }
             } catch {
@@ -79,46 +79,31 @@ final class Updater {
         }
     }
 
-    nonisolated private static func unpack(_ release: Release, bundleID: String?) throws -> URL {
+    nonisolated private static func unpack(_ release: Release, bundleID: String?) async throws -> URL {
         if let want = release.sha256?.lowercased() {
-            let got = try output("/usr/bin/shasum", ["-a", "256", release.zip.path]).split(separator: " ").first.map(String.init)
+            let got = try await output("/usr/bin/shasum", ["-a", "256", release.zip.path]).split(separator: " ").first.map(String.init)
             guard got == want else { throw UpdateError("the zip isn't complete yet (still syncing?); try again in a minute") }
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HerdrMac-update-\(release.build)-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try run("/usr/bin/ditto", ["-x", "-k", release.zip.path, dir.path])
+        try await run("/usr/bin/ditto", ["-x", "-k", release.zip.path, dir.path])
         let app = dir.appendingPathComponent("HerdrMac.app")
         let info = Bundle(url: app)?.infoDictionary
         guard info?["CFBundleIdentifier"] as? String == bundleID else { throw UpdateError("the zip doesn't hold HerdrMac") }
         guard Int(info?["CFBundleVersion"] as? String ?? "") == release.build else { throw UpdateError("the zip isn't build \(release.build)") }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         // It came through the person's own synced folder, from an app they already run.
-        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
+        try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
         return app
     }
 
-    nonisolated private static func output(_ tool: String, _ args: [String]) throws -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+    nonisolated private static func output(_ tool: String, _ args: [String]) async throws -> String {
+        try await Subprocess.run(tool, args).text
     }
 
-    nonisolated private static func run(_ tool: String, _ args: [String]) throws {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        p.waitUntilExit()
-        if p.terminationStatus != 0 { throw UpdateError("\((tool as NSString).lastPathComponent) failed (\(p.terminationStatus))") }
+    nonisolated private static func run(_ tool: String, _ args: [String]) async throws {
+        let r = try await Subprocess.run(tool, args)
+        if r.code != 0 { throw UpdateError("\((tool as NSString).lastPathComponent) failed (\(r.code))") }
     }
 
     /// Opens `app` once this process is gone. What it does goes to ~/Library/Logs/HerdrMac/

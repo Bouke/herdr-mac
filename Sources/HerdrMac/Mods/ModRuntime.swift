@@ -212,39 +212,24 @@ final class ModRuntime: @unchecked Sendable {
     }
 
     /// `exec`: the program, found on the person's usual PATH (an app started from Finder
-    /// has a minimal one), with a timeout.
+    /// has a minimal one), with a timeout; it rejects on timeout, as Herdr's. Nothing waits
+    /// for it (`Subprocess`): the result comes on this mod's queue.
     private func exec(_ cmd: String, _ args: [String], cwd: String?, timeout: Double, ok: JSValue, fail: JSValue) {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", env["PATH"] ?? ""]
             .joined(separator: ":")
-        let queue = queue
-        Task.detached {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-            p.arguments = [cmd] + args
-            p.environment = env
-            if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
-            let out = Pipe(), err = Pipe()
-            p.standardOutput = out
-            p.standardError = err
-            p.standardInput = FileHandle.nullDevice
-            do { try p.run() } catch {
-                let message = "can't run \(cmd): \(error)"
-                queue.async { fail.call(withArguments: [message]) }
-                return
+        Subprocess.run("/usr/bin/env", [cmd] + args, environment: env, cwd: cwd, timeout: min(max(timeout, 100), 600_000) / 1000,
+                       on: queue) { [weak self] result in
+            guard let self, !self.closed else { return }
+            switch result {
+            case .success(let r):
+                let json: JSON = ["code": .number(Double(r.code)), "stdout": .string(r.text),
+                                  "stderr": .string(String(decoding: r.stderr, as: UTF8.self))]
+                ok.call(withArguments: [String(decoding: json.data(), as: UTF8.self)])
+            case .failure(let failure):
+                fail.call(withArguments: ["\(cmd): \(failure)"])
             }
-            let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + min(max(timeout, 100), 600_000) / 1000, execute: killer)
-            async let stdout = out.fileHandleForReading.readDataToEndOfFile()
-            async let stderr = err.fileHandleForReading.readDataToEndOfFile()
-            let (o, e) = await (stdout, stderr)
-            p.waitUntilExit()
-            killer.cancel()
-            let result: JSON = ["code": .number(Double(p.terminationStatus)), "stdout": .string(String(decoding: o, as: UTF8.self)),
-                                "stderr": .string(String(decoding: e, as: UTF8.self))]
-            let text = String(decoding: result.data(), as: UTF8.self)
-            queue.async { ok.call(withArguments: [text]) }
         }
     }
 

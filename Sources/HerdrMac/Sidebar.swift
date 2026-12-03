@@ -156,7 +156,7 @@ struct MachineHeader: View {
                 Button("Connect", action: connect).buttonStyle(.link).font(.caption)
             }
             // Where the list shows a section's chevron, and as it does: while the pointer is on it.
-            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+            Button(action: fold) {
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .font(.system(size: 10, weight: .semibold))
@@ -172,6 +172,8 @@ struct MachineHeader: View {
         .padding(.top, 8)
         .padding(.trailing, 4)
         .contentShape(Rectangle())
+        // A click on the name folds too; the buttons keep their own clicks.
+        .onTapGesture(perform: fold)
         .onHover { hovered = $0 }
         .contextMenu {
             if machine.state == "needs_login" { Button("Log In…", action: logIn) }
@@ -188,6 +190,8 @@ struct MachineHeader: View {
         default: "Unreachable"
         }
     }
+
+    private func fold() { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }
 
     private func connect() {
         Task {

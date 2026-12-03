@@ -105,6 +105,17 @@ final class ModPlaces {
         let sidebar = find(root, "sidebar").map(mods) ?? []
         let panel = (find(root, "panel") ?? find(root, "panel-body")).map(mods) ?? []
         let keep = { (m: String) in !windowParts.contains(m) && !hidden.contains(m) && ModHost.mods().contains(m) }
-        return (sidebar.filter(keep), panel.filter(keep))
+        // Herdr's sidebar is its window, whatever its mods are called this release
+        // (`sheet-side` in 0.1.19): only the person's own come along.
+        let shipped = shipped()
+        return (sidebar.filter { keep($0) && !shipped.contains($0) }, panel.filter(keep))
+    }
+
+    /// The mods herdr-app ships, as it records them in `installed.json` (to replace them on
+    /// its next start). Unreadable: none, so the person's mods still show.
+    static func shipped() -> Set<String> {
+        let data = try? Data(contentsOf: ModHost.appHome.appendingPathComponent("installed.json"))
+        let installed = data.flatMap { try? JSON.parse($0) }?.object ?? [:]
+        return Set(installed.keys.filter { !$0.hasPrefix("layout:") })
     }
 }

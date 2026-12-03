@@ -19,7 +19,7 @@ else
   RELEASES=${HERDR_MAC_RELEASES:?set HERDR_MAC_RELEASES to the release folders (see scripts/local.env.example)}
 fi
 cd "$ROOT"
-BUILD=$(date +%Y%m%d%H%M)
+BUILD=$(date +%Y%m%d%H%M%S)
 TMP=$(mktemp -d -t herdr-mac-publish.XXXXXX)
 # A debug build goes together in the temporary folder: one debug app on disk is the test
 # copy, and macOS opens any registered copy of a bundle id (a notification clicked).

@@ -17,9 +17,11 @@ BIN=$(swift build -c "$CONFIG" --show-bin-path)/HerdrMac
 BUNDLE=HerdrMac
 [ "$CONFIG" = debug ] && BUNDLE=HerdrMacDebug
 APP=${APP:-build/$CONFIG/$BUNDLE.app}
-# Version from VERSION; the build number (date and time) orders releases for auto-update.
+# Version from VERSION; the build number (date and time, to the second: two publishes in a
+# minute got one number, and a Mac with the first never saw the second) orders releases for
+# auto-update. Longer than the old minute numbers, so always above them.
 VERSION=$(cat VERSION)
-BUILD=${BUILD:-$(date +%Y%m%d%H%M)}
+BUILD=${BUILD:-$(date +%Y%m%d%H%M%S)}
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/HerdrMac"

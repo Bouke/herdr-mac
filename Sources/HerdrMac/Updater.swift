@@ -29,12 +29,19 @@ final class Updater {
     }
 
     /// Where releases are: `HERDR_MAC_UPDATES`, herdr-mac.json's `"updates"`, else OneDrive.
+    /// A debug build updates from the `Debug` folder in there (`publish.sh --debug`): the
+    /// same setting serves both apps on a Mac, and each gets builds like itself.
     nonisolated private static let cloud = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage")
 
     nonisolated private static func folders() -> [URL] {
         let fromFile = (try? Data(contentsOf: ModPlaces.url)).flatMap { try? JSON.parse($0) }?["updates"].string
         let override = ProcessInfo.processInfo.environment["HERDR_MAC_UPDATES"] ?? fromFile
-        return UpdateFeed.folders(cloudStorage: cloud, override: override)
+        let folders = UpdateFeed.folders(cloudStorage: cloud, override: override)
+        #if DEBUG
+        return folders.map { $0.appendingPathComponent("Debug") }
+        #else
+        return folders
+        #endif
     }
 
     func check(manual: Bool) {

@@ -97,7 +97,7 @@ struct ContentView: View {
             if let address = note.object as? String, store.terminals[address]?.isLive == true { selection = address }
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
-        .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTabAgent: shownAgent,
+        .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTabAgent: shownAgent, machine: selectedSpace?.machine,
                                                            newTab: newTabLikeShown, newTerminal: newTerminal,
                                                            newTabWith: { newShell(in: selectedSpace, agent: $0) },
                                                            newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
@@ -330,7 +330,9 @@ struct ContentView: View {
 
     /// The agent in the shown tab, if one runs there.
     private var shownAgent: KnownAgent? {
-        KnownAgents.running(app: selectedTerminal?.agentApp, among: installedAgents.agents)
+        // On another machine it runs there, so it's installed there, whatever this Mac has.
+        let elsewhere = selectedTerminal.map { HerdrDocument.split($0.address).machine != nil } ?? false
+        return KnownAgents.running(app: selectedTerminal?.agentApp, among: elsewhere ? installedAgents.known : installedAgents.agents)
     }
     @State private var installedAgents = InstalledAgents.shared
 
@@ -449,7 +451,7 @@ struct NewTabButton: View {
     var body: some View {
         Menu {
             // Its Terminal is ⇧⌘T's: where the shown terminal is.
-            NewTabItems(terminalKey: KeyMap(look.keys)) { agent in
+            NewTabItems(terminalKey: KeyMap(look.keys), machine: actions?.machine) { agent in
                 if let agent { actions?.newTabWith(agent) } else { actions?.newTerminal() }
             }
         } label: {

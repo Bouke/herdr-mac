@@ -338,7 +338,7 @@ struct SpaceHeader: View, Equatable {
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
             Button("New Tab") { newTab(space, nil) }
-            Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
+            Menu("New Tab With") { NewTabItems(machine: space.machine) { newTab(space, $0) } }
             Button("Rename Space…") { renaming = .space(space.id) }
             Divider()
             Button("Close Space…") { closeSpace(space) }

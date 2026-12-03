@@ -8,6 +8,8 @@ struct WindowActions: Equatable {
     let window: UUID
     /// What New Tab (⌘T) starts now, for its title: the shown tab's agent, or nil (a terminal).
     let newTabAgent: KnownAgent?
+    /// The machine new tabs start on (the shown space's; nil: this Mac).
+    let machine: String?
     let newTab: @MainActor () -> Void
     let newTerminal: @MainActor () -> Void
     let newTabWith: @MainActor (KnownAgent?) -> Void
@@ -16,7 +18,7 @@ struct WindowActions: Equatable {
     let openRecent: @MainActor (RecentSpace) -> Void
     let rename: @MainActor (String) -> Void
     let connectMachine: @MainActor () -> Void
-    static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window && a.newTabAgent == b.newTabAgent }
+    static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window && a.newTabAgent == b.newTabAgent && a.machine == b.machine }
 }
 
 extension FocusedValues {
@@ -42,7 +44,7 @@ struct FileCommands: Commands {
                 .disabled(actions == nil)
             // As Terminal.app's New Tab with Profile; its Terminal is ⇧⌘T's.
             Menu("New Tab With") {
-                NewTabItems(terminalKey: keys) { agent in
+                NewTabItems(terminalKey: keys, machine: actions?.machine) { agent in
                     if let agent { actions?.newTabWith(agent) } else { actions?.newTerminal() }
                 }
             }

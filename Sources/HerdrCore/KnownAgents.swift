@@ -76,6 +76,15 @@ public enum KnownAgents {
         return agents.filter { $0.run.first.map(found.contains) == true }
     }
 
+    /// The same, asked of another machine in its account's shell there (`hc exec --on`), as
+    /// herdr-app's `knownAgents({on})`. Nothing when it can't be asked.
+    public static func installed(_ agents: [KnownAgent], on machine: String, hc: String) async -> [KnownAgent] {
+        let line = "exec \"${SHELL:-/bin/sh}\" -l -i -c \(Shell.quote(check(agents)))"
+        let output = try? await Subprocess.run(hc, ["exec", "--on", machine, "--", "/bin/sh", "-c", line], timeout: 30)
+        let found = found(in: output?.text ?? "")
+        return agents.filter { $0.run.first.map(found.contains) == true }
+    }
+
     /// What herdr-core runs for it: the agent in the person's login shell. Its tab closes when
     /// the agent ends well, as it was started for the agent; when it fails, the person's shell
     /// stays, to see why (as Terminal.app's "close if the shell exited cleanly").

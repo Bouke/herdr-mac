@@ -207,6 +207,46 @@ public final class HerdrStore {
         for m in came { Task { await reloadDocument(on: m.name, from: client) } }
     }
 
+    /// Machines disconnected here (⏏), newest first: Connect to Machine offers them again.
+    public private(set) var recentMachines: [RecentMachine] = RecentMachine.load()
+
+    /// Dials a machine now instead of at its next retry.
+    public func connect(_ machine: Machine) async throws {
+        guard let client else { throw HcError("not connected") }
+        _ = try await client.call("machine.connect", ["machine": .string(machine.name)])
+        await reloadMachines(from: client)
+    }
+
+    /// ⏏: the core forgets the machine (herdr-core has no disconnect that keeps it); its
+    /// terminals keep running there. Kept among the recent machines, to connect again.
+    public func disconnect(_ machine: Machine) async throws {
+        guard let client else { throw HcError("not connected") }
+        _ = try await client.call("machine.rm", ["machine": .string(machine.name)])
+        if !machine.via {
+            setRecentMachines([RecentMachine(name: machine.name, target: machine.target)] + recentMachines.filter { $0.target != machine.target })
+        }
+        await reloadMachines(from: client)
+    }
+
+    /// Adds a machine ssh reaches by `target`, under `name` (nil: the core names it after
+    /// the host). Throws the core's refusal; one that needs a person there (a password, a
+    /// new host key, installing herdr-core) has to go through `hc machine add` in a terminal.
+    public func addMachine(_ target: String, name: String? = nil) async throws {
+        guard let client else { throw HcError("not connected") }
+        var params: JSON = ["target": .string(target)]
+        if let name { params["name"] = .string(name) }
+        _ = try await client.call("machine.add", params)
+        setRecentMachines(recentMachines.filter { $0.target != target })
+        await reloadMachines(from: client)
+    }
+
+    public func forgetRecent(_ machine: RecentMachine) { setRecentMachines(recentMachines.filter { $0 != machine }) }
+
+    private func setRecentMachines(_ list: [RecentMachine]) {
+        recentMachines = Array(list.prefix(10))
+        RecentMachine.save(recentMachines)
+    }
+
     /// A machine's own document, as `reloadDocument` reads this Mac's.
     private func reloadDocument(on machine: String, from client: HcClient) async {
         guard let doc = try? await client.call("doc.get", ["name": .string(HerdrDocument.name), "on": .string(machine)]),

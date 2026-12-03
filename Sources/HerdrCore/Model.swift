@@ -80,6 +80,9 @@ public struct Machine: Identifiable, Sendable, Equatable {
     public let name: String
     /// connecting, connected, needs_login or unreachable.
     public let state: String
+    /// How it's reached: an ssh target (`can@10.0.0.7`), or with `via` a command.
+    public var target = ""
+    public var via = false
     public var connected: Bool { state == "connected" }
 
     /// The machines that stay, by name (as Herdr orders them); short-lived ones (`--temp`, an
@@ -87,7 +90,7 @@ public struct Machine: Identifiable, Sendable, Equatable {
     public static func list(from result: JSON) -> [Machine] {
         (result["machines"].array ?? []).compactMap { m -> Machine? in
             guard m["temporary"].bool != true, let name = m["name"].string else { return nil }
-            return Machine(name: name, state: m["state"].string ?? "unreachable")
+            return Machine(name: name, state: m["state"].string ?? "unreachable", target: m["target"].string ?? "", via: m["via"].bool ?? false)
         }.sorted { $0.name < $1.name }
     }
 }
@@ -121,6 +124,25 @@ public struct RecentSpace: Codable, Equatable, Hashable, Sendable {
         var out = closed
         for r in list where !out.contains(r) { out.append(r) }
         return Array(out.prefix(limit))
+    }
+}
+
+/// A machine that was disconnected here (⏏), to connect again from Connect to Machine, as
+/// the Finder keeps its recent servers.
+public struct RecentMachine: Codable, Equatable, Hashable, Sendable {
+    public let name: String
+    /// The ssh target it was reached by.
+    public let target: String
+    public init(name: String, target: String) { self.name = name; self.target = target }
+
+    static let defaultsKey = "HerdrMac Recent Machines"
+
+    static func load() -> [RecentMachine] {
+        UserDefaults.standard.data(forKey: defaultsKey).flatMap { try? JSONDecoder().decode([RecentMachine].self, from: $0) } ?? []
+    }
+
+    static func save(_ list: [RecentMachine]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: defaultsKey)
     }
 }
 

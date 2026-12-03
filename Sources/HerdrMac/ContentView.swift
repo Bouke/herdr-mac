@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var windowID = UUID()
     @State private var closing: CloseRequest?
     @State private var pickingFolder = false
+    @State private var connectingMachine = false
     /// A space, tab or session being renamed in the sidebar (the terminal leaves the keyboard to it).
     @State private var renaming: Renaming?
     @State private var confirmingUpdate = false
@@ -100,7 +101,9 @@ struct ContentView: View {
                                                            newTab: newTabLikeShown, newTerminal: newTerminal,
                                                            newTabWith: { newShell(in: selectedSpace, agent: $0) },
                                                            newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
-                                                           openRecent: openRecent, rename: startRename))
+                                                           openRecent: openRecent, rename: startRename,
+                                                           connectMachine: { connectingMachine = true }))
+        .sheet(isPresented: $connectingMachine) { ConnectMachineSheet(inTerminal: runHc) }
         // New Space…: the native folder picker, starting next to the folder you're in.
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { newSpace(url.path) }
@@ -321,7 +324,8 @@ struct ContentView: View {
 
     private var sidebar: Sidebar {
         Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
-                newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) })
+                newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) },
+                inTerminal: runHc)
     }
 
     /// The agent in the shown tab, if one runs there.
@@ -348,6 +352,19 @@ struct ContentView: View {
     private func show(_ address: String) {
         selection = address
         memory.note(address, in: store.navGroups)
+    }
+
+    /// `hc` with these arguments in a new tab of this Mac, in the person's shell, for what asks
+    /// them something (a password, a new host key). The tab closes when it's done; when it
+    /// fails, the shell stays to show why.
+    private func runHc(_ title: String, _ args: [String]) {
+        guard let hc = store.hcPath else { return }
+        let space = selectedSpace.flatMap { $0.machine == nil ? $0 : nil } ?? store.spaces.first { $0.machine == nil }
+        Task {
+            do {
+                _ = try await store.newShell(in: space, name: title, argv: KnownAgents.argv(running: [hc] + args)) { show($0) }
+            } catch { self.error = "\(error)" }
+        }
     }
 
     /// `agent`: started in it (in the person's shell, named after it); nil: a shell.

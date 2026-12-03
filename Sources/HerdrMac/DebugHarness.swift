@@ -187,6 +187,15 @@ enum DebugHarness {
             let found = window?.contentView.map(tables) ?? []
             log.append("tables: " + found.map { "\(type(of: $0)) refuses=\($0.refusesFirstResponder) rows=\($0.numberOfRows)" }.joined(separator: ", "))
             delay = 0
+        case "outline":
+            // Which sidebar rows fold (a section header with the system's chevron), and whether open.
+            func outlines(_ v: NSView) -> [NSOutlineView] { (v as? NSOutlineView).map { [$0] } ?? v.subviews.flatMap(outlines) }
+            guard let outline = window?.contentView.map(outlines)?.first else { finish("no outline"); return }
+            log.append("outline: " + (0..<outline.numberOfRows).compactMap { i -> String? in
+                let item = outline.item(atRow: i)
+                return outline.isExpandable(item) ? "\(i):\(outline.isItemExpanded(item) ? "open" : "folded")" : nil
+            }.joined(separator: " "))
+            delay = 0
         case "scheme":
             // scheme light|dark: as if the Mac changed appearance, for the terminals only.
             let runtime = GhosttyRuntime.shared

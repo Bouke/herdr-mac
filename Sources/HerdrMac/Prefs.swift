@@ -19,6 +19,10 @@ final class Prefs {
     var collapsedSpaces: String {
         didSet { if collapsedSpaces != oldValue { defaults.set(collapsedSpaces, forKey: "HerdrMac Collapsed Spaces") } }
     }
+    /// Other machines folded away in the sidebar, by name.
+    var collapsedMachines: [String] {
+        didSet { if collapsedMachines != oldValue { defaults.set(collapsedMachines, forKey: "HerdrMac Collapsed Machines") } }
+    }
 
     @ObservationIgnored private let defaults = UserDefaults.standard
 
@@ -27,5 +31,6 @@ final class Prefs {
         panelMod = defaults.string(forKey: "modPanel.mod") ?? ""
         panelShowsLog = defaults.bool(forKey: "modPanel.showLog")
         collapsedSpaces = defaults.string(forKey: "HerdrMac Collapsed Spaces") ?? ""
+        collapsedMachines = defaults.stringArray(forKey: "HerdrMac Collapsed Machines") ?? []
     }
 }

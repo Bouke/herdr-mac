@@ -434,3 +434,21 @@ import Testing
     #expect(KnownAgents.running(in: terminal("pi"), among: agents) == nil)
     #expect(KnownAgents.running(in: terminal(nil), among: agents) == nil)
 }
+
+@Test func sshConfigHostsWithIncludes() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("ssh-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: "\(home)/.ssh/config.d", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    try """
+        # mine
+        Host vps box   # two names
+            HostName 10.0.0.7
+        Host *.internal !bastion jump
+        Include config.d/*
+        Host=mini
+        Host *
+            ServerAliveInterval 30
+        """.write(toFile: "\(home)/.ssh/config", atomically: true, encoding: .utf8)
+    try "Host air\nHost vps\n".write(toFile: "\(home)/.ssh/config.d/home", atomically: true, encoding: .utf8)
+    #expect(SSHConfig.hosts(home: home) == ["vps", "box", "jump", "air", "mini"], "patterns out, includes in place, each once")
+}

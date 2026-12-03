@@ -58,6 +58,8 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Connect to Machine lists the Macs on this network you can log in to.</string>
+  <key>NSBonjourServices</key><array><string>_ssh._tcp</string></array>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST

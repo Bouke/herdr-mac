@@ -15,6 +15,7 @@ struct WindowActions: Equatable {
     let closeTab: @MainActor () -> Void
     let openRecent: @MainActor (RecentSpace) -> Void
     let rename: @MainActor (String) -> Void
+    let connectMachine: @MainActor () -> Void
     static func == (a: WindowActions, b: WindowActions) -> Bool { a.window == b.window && a.newTabAgent == b.newTabAgent }
 }
 

@@ -17,6 +17,7 @@ extension FocusedValues {
 /// Herdr's switching commands as a native Go menu, with the keys keys.json gives them.
 struct NavigationCommands: Commands {
     @FocusedValue(\.navigate) private var navigate
+    @FocusedValue(\.windowActions) private var actions
     let look: Look
 
     var body: some Commands {
@@ -40,6 +41,11 @@ struct NavigationCommands: Commands {
             Menu("Space") {
                 ForEach(1...9, id: \.self) { n in item("Space \(n)", .spaceSelect(n), "space.select", keys, "\(n)") }
             }
+            Divider()
+            // As the Finder's Connect to Server, in its Go menu.
+            Button("Connect to Machine…") { actions?.connectMachine() }
+                .keyboardShortcut("k")
+                .disabled(actions == nil)
         }
     }
 

@@ -80,8 +80,13 @@ public enum KnownAgents {
     /// the agent ends well, as it was started for the agent; when it fails, the person's shell
     /// stays, to see why (as Terminal.app's "close if the shell exited cleanly").
     public static func argv(_ agent: KnownAgent, shell: String = userShell) -> [String] {
+        argv(running: agent.run, shell: shell)
+    }
+
+    /// Any command run the same way (`hc machine login`, which asks for a password).
+    public static func argv(running command: [String], shell: String = userShell) -> [String] {
         let then = launcher(shell) == shell ? "\(Shell.quote(shell)) -l -i" : Shell.quote(shell)
-        return [launcher(shell), "-l", "-i", "-c", "\(Shell.line(agent.run)) || exec \(then)"]
+        return [launcher(shell), "-l", "-i", "-c", "\(Shell.line(command)) || exec \(then)"]
     }
 
     /// The shell agents start in: the person's when it's one whose `-l -i -c` and `||` are

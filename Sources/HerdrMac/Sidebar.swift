@@ -17,6 +17,8 @@ struct Sidebar: View {
     let closeTab: (String) -> Void
     let newTab: (Space, KnownAgent?) -> Void
     let closeSpace: (Space) -> Void
+    /// Runs `hc` with these arguments in a new tab (a login that asks for a password).
+    let inTerminal: (_ title: String, _ args: [String]) -> Void
 
     var body: some View {
         let _ = Hitches.rebuilt("Sidebar")
@@ -42,9 +44,14 @@ struct Sidebar: View {
         List(selection: $selection) {
             // This Mac's spaces, then each other machine's under its name, as in Herdr.
             ForEach(store.spaces.filter { $0.machine == nil }) { space in spaceSection(space) }
+            // Folded, as a Finder sidebar section: its spaces go, its name stays. Its own
+            // chevron: a section without rows of its own gets none from the list.
             ForEach(store.machines) { machine in
-                Section {} header: { MachineHeader(machine: machine) }
-                ForEach(store.spaces.filter { $0.machine == machine.name }) { space in spaceSection(space) }
+                let open = expanded(machine)
+                Section {} header: { MachineHeader(machine: machine, open: open, inTerminal: inTerminal) }
+                if open.wrappedValue {
+                    ForEach(store.spaces.filter { $0.machine == machine.name }) { space in spaceSection(space) }
+                }
             }
             // While a tab is dragged, under the last space: drop it there for a space of its own.
             if dragWatch.dragging {
@@ -119,19 +126,58 @@ struct Sidebar: View {
     }
 }
 
-/// Another machine's name over its spaces, with how it's reached when it isn't.
+/// Another machine's name over its spaces. Reached: a ⏏ to disconnect, as the Finder's
+/// sidebar has for a server. Not reached: why, and what gets it back.
 struct MachineHeader: View {
+    @Environment(HerdrStore.self) private var store
     let machine: Machine
+    @Binding var open: Bool
+    let inTerminal: (_ title: String, _ args: [String]) -> Void
+    @State private var hovered = false
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "desktopcomputer")
             Text(machine.name)
             if let why { Text(why).foregroundStyle(.tertiary) }
+            Spacer(minLength: 4)
+            switch machine.state {
+            case "connected", "connecting":
+                Button(action: disconnect) {
+                    Image(systemName: "eject.fill").font(.system(size: 10)).frame(width: 20, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Disconnect \(machine.name); what runs there keeps running")
+                // As a space header's +: only while the pointer is on the header.
+                .opacity(hovered || SpaceHeader.alwaysShown ? 1 : 0)
+            case "needs_login":
+                Button("Log In…", action: logIn).buttonStyle(.link).font(.caption)
+            default:
+                Button("Connect", action: connect).buttonStyle(.link).font(.caption)
+            }
+            // Where the list shows a section's chevron, and as it does: while the pointer is on it.
+            Button { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } } label: {
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 16, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(open ? "Hide \(machine.name)'s spaces" : "Show \(machine.name)'s spaces")
+            .opacity(hovered || !open ? 1 : 0)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.top, 8)
+        .padding(.trailing, 4)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .contextMenu {
+            if machine.state == "needs_login" { Button("Log In…", action: logIn) }
+            else if !machine.connected { Button("Connect", action: connect) }
+            Button("Disconnect", action: disconnect)
+        }
     }
 
     private var why: String? {
@@ -140,6 +186,23 @@ struct MachineHeader: View {
         case "connecting": "Connecting…"
         case "needs_login": "Needs login"
         default: "Unreachable"
+        }
+    }
+
+    private func connect() {
+        Task {
+            do { try await store.connect(machine) }
+            catch { NSLog("herdr-mac: connecting \(machine.name) failed: \(error)") }
+        }
+    }
+
+    /// A password or code: asked in a terminal, as `hc machine login` does.
+    private func logIn() { inTerminal("Log in to \(machine.name)", ["machine", "login", machine.name]) }
+
+    private func disconnect() {
+        Task {
+            do { try await store.disconnect(machine) }
+            catch { NSLog("herdr-mac: disconnecting \(machine.name) failed: \(error)") }
         }
     }
 }
@@ -156,6 +219,15 @@ extension Sidebar {
             // Only spaces that still exist: a closed one's id never comes back.
             let live = Set(store.spaces.map(\.id))
             prefs.collapsedSpaces = ids.filter(live.contains).sorted().joined(separator: " ")
+        }
+    }
+
+    func expanded(_ machine: Machine) -> Binding<Bool> {
+        Binding {
+            !prefs.collapsedMachines.contains(machine.name)
+        } set: { open in
+            prefs.collapsedMachines.removeAll { $0 == machine.name }
+            if !open { prefs.collapsedMachines.append(machine.name) }
         }
     }
 

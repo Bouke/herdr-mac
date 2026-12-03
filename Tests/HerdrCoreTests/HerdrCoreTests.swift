@@ -452,3 +452,21 @@ import Testing
     try "Host air\nHost vps\n".write(toFile: "\(home)/.ssh/config.d/home", atomically: true, encoding: .utf8)
     #expect(SSHConfig.hosts(home: home) == ["vps", "box", "jump", "air", "mini"], "patterns out, includes in place, each once")
 }
+
+@Test func tabsStartedOnAnotherMachineJoinItsSpaces() {
+    let air = Space(id: "air/sp1", name: "", folder: "/Users/b", machine: "air", tabs: [SpaceTab(id: "air/tb1", name: "", index: 0, terminals: ["air/t1"])])
+    let merged = HerdrDocument.merge([air], pending: [
+        PendingTab(space: "air/sp1", folder: nil, tab: SpaceTab(id: "air/tb2", name: "", index: 0, terminals: ["air/t2"])),
+        PendingTab(space: "air/sp9", folder: nil, tab: SpaceTab(id: "air/tb9", name: "", index: 0, terminals: ["air/t9"])),
+    ])
+    #expect(merged.map(\.id) == ["air/sp1", "air/sp9"])
+    #expect(merged[0].tabs.map(\.id) == ["air/tb1", "air/tb2"] && merged[0].tabs[1].index == 1)
+    #expect(merged[1].machine == "air", "a new space started there is that machine's")
+}
+
+@Test func anAgentOnAnotherMachineRunsInItsOwnShell() async throws {
+    // As that machine's core runs a line: `sh -c`, the account's shell from $SHELL.
+    let out = try await Subprocess.run("/bin/sh", ["-c", KnownAgents.line(running: ["printf", "%s|", "it's", "here"])],
+                                       environment: ["SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin"], timeout: 10)
+    #expect(out.code == 0 && out.text.hasSuffix("it's|here|"))
+}

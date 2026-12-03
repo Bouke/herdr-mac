@@ -19,6 +19,8 @@ struct Sidebar: View {
     let closeSpace: (Space) -> Void
     /// Runs `hc` with these arguments in a new tab (a login that asks for a password).
     let inTerminal: (_ title: String, _ args: [String]) -> Void
+    /// A new space on a machine (its name), in its home.
+    let newSpaceOn: (String) -> Void
 
     var body: some View {
         let _ = Hitches.rebuilt("Sidebar")
@@ -48,7 +50,7 @@ struct Sidebar: View {
             // chevron: a section without rows of its own gets none from the list.
             ForEach(store.machines) { machine in
                 let open = expanded(machine)
-                Section {} header: { MachineHeader(machine: machine, open: open, inTerminal: inTerminal) }
+                Section {} header: { MachineHeader(machine: machine, open: open, inTerminal: inTerminal, newSpace: { newSpaceOn(machine.name) }) }
                 if open.wrappedValue {
                     ForEach(store.spaces.filter { $0.machine == machine.name }) { space in spaceSection(space) }
                 }
@@ -133,6 +135,7 @@ struct MachineHeader: View {
     let machine: Machine
     @Binding var open: Bool
     let inTerminal: (_ title: String, _ args: [String]) -> Void
+    let newSpace: () -> Void
     @State private var hovered = false
 
     var body: some View {
@@ -176,6 +179,7 @@ struct MachineHeader: View {
         .onTapGesture(perform: fold)
         .onHover { hovered = $0 }
         .contextMenu {
+            if machine.connected { Button("New Space", action: newSpace); Divider() }
             if machine.state == "needs_login" { Button("Log In…", action: logIn) }
             else if !machine.connected { Button("Connect", action: connect) }
             Button("Disconnect", action: disconnect)
@@ -310,22 +314,20 @@ struct SpaceHeader: View, Equatable {
                 SpaceStatus(addresses: space.tabs.flatMap(\.terminals))
                     .imageScale(.small)
                 Spacer(minLength: 4)
-                if space.machine == nil {
-                    // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
-                    // A plain button, as Mail's: a menu here would keep the pointer from the row,
-                    // and the system's fold chevron wouldn't show. Agents: the header's menu.
-                    Button { newTab(space, nil) } label: {
-                        Image(systemName: "rectangle.badge.plus")
-                            .font(.system(size: 14, weight: .regular))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 8)
-                    .help("New tab in \(store.displayName(space))")
-                    .opacity(hovered || Self.alwaysShown ? 1 : 0)
+                // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
+                // A plain button, as Mail's: a menu here would keep the pointer from the row,
+                // and the system's fold chevron wouldn't show. Agents: the header's menu.
+                Button { newTab(space, nil) } label: {
+                    Image(systemName: "rectangle.badge.plus")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 18)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .padding(.trailing, 8)
+                .help("New tab in \(store.displayName(space))")
+                .opacity(hovered || Self.alwaysShown ? 1 : 0)
             }
         }
         // Room around the name, as Mail's group headers have (the list's own is tight).
@@ -335,11 +337,8 @@ struct SpaceHeader: View, Equatable {
         .background(RowHover(hovered: $hovered))
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
-            // Starting terminals on another machine comes later.
-            if space.machine == nil {
-                Button("New Tab") { newTab(space, nil) }
-                Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
-            }
+            Button("New Tab") { newTab(space, nil) }
+            Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
             Button("Rename Space…") { renaming = .space(space.id) }
             Divider()
             Button("Close Space…") { closeSpace(space) }

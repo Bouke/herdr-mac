@@ -206,7 +206,7 @@ public enum HerdrDocument {
                 tab.index = out[i].tabs.count
                 out[i].tabs.append(tab)
             } else {
-                out.append(Space(id: p.space, name: "", folder: p.folder, machine: nil, tabs: [p.tab]))
+                out.append(Space(id: p.space, name: "", folder: p.folder, machine: split(p.space).machine, tabs: [p.tab]))
             }
         }
         return out

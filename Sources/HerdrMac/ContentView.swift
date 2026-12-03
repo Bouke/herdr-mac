@@ -325,7 +325,7 @@ struct ContentView: View {
     private var sidebar: Sidebar {
         Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
                 newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) },
-                inTerminal: runHc)
+                inTerminal: runHc, newSpaceOn: { machine in newShell(in: nil, on: machine) })
     }
 
     /// The agent in the shown tab, if one runs there.
@@ -368,11 +368,15 @@ struct ContentView: View {
     }
 
     /// `agent`: started in it (in the person's shell, named after it); nil: a shell.
-    private func newShell(in space: Space?, folder: String? = nil, agent: KnownAgent? = nil) {
+    /// `machine`: for a new space, the machine it goes on (nil: this Mac).
+    private func newShell(in space: Space?, on machine: String? = nil, folder: String? = nil, agent: KnownAgent? = nil) {
+        // On another machine, its own shell runs the agent: this Mac's shell isn't there.
+        let elsewhere = (space?.machine ?? machine) != nil
         Task {
             do {
-                _ = try await store.newShell(in: space, folder: folder, name: agent?.name ?? "",
-                                             argv: agent.map { KnownAgents.argv($0) }) {
+                _ = try await store.newShell(in: space, on: machine, folder: folder, name: agent?.name ?? "",
+                                             argv: elsewhere ? nil : agent.map { KnownAgents.argv($0) },
+                                             line: elsewhere ? agent.map { KnownAgents.line(running: $0.run) } : nil) {
                     show($0)
                 }
             }

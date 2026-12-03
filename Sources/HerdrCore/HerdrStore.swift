@@ -48,9 +48,12 @@ public final class HerdrStore {
     @ObservationIgnored private var machineVersions: [String: Int] = [:]
 
     private func mergeSpaces() {
-        let remote = machines.flatMap { machineSpaces[$0.name] ?? [] }
-        let placed = Set((documentSpaces + remote).flatMap { $0.tabs.flatMap(\.terminals) })
-        let merged = HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed)) + remote
+        let placed = Set((documentSpaces + machineSpaces.values.joined()).flatMap { $0.tabs.flatMap(\.terminals) })
+        let pending = pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed)
+        // Each machine's tabs started here go with that machine's spaces.
+        let on = { (machine: String?) in pending.filter { HerdrDocument.split($0.space).machine == machine } }
+        let merged = HerdrDocument.merge(documentSpaces, pending: on(nil))
+            + machines.flatMap { HerdrDocument.merge(machineSpaces[$0.name] ?? [], pending: on($0.name)) }
         if merged != spaces { spaces = merged; Hitches.changed("store.spaces") }
     }
     public private(set) var documentVersion: Int = 0
@@ -256,6 +259,9 @@ public final class HerdrStore {
         machineVersions[machine] = version
         let spaces = HerdrDocument.spaces(from: doc["value"], machine: machine)
         if machineSpaces[machine] != spaces { machineSpaces[machine] = spaces }
+        // Tabs started here that its document has now (or that ended) aren't pending any more.
+        let known = Set(spaces.flatMap { $0.tabs.map(\.id) })
+        pendingTabs.removeAll { known.contains($0.tab.id) || terminals[$0.tab.terminals[0]]?.isLive == false }
     }
 
     // MARK: Reading
@@ -328,17 +334,26 @@ public final class HerdrStore {
     /// `folder`: where the shell starts (default: the space's folder, else where its last tab is).
     /// `argv`: what to run (an agent, `KnownAgents.argv`); nil: herdr-core's shell.
     /// `started`: told the terminal's address as soon as it shows (before this returns).
-    public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil,
-                         started: ((String) -> Void)? = nil) async throws -> String {
+    /// `machine`: for a new space (space nil), the machine it goes on (nil: this Mac); a
+    /// space's own machine otherwise. There, it starts in that machine's shell, in its home
+    /// unless a folder is known; `line` is a command for that shell (an agent), as `argv`
+    /// can only name this Mac's programs.
+    public func newShell(in space: Space?, on machine: String? = nil, folder: String? = nil, name: String = "",
+                         argv: [String]? = nil, line: String? = nil, started: ((String) -> Void)? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
-        if let machine = space?.machine { throw HcError("starting a terminal on \(machine) isn't there yet") }
+        let machine = space.map(\.machine) ?? machine
         let cwd = folder ?? space.flatMap { s in s.folder ?? s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } }
-            ?? FileManager.default.homeDirectoryForCurrentUser.path
-        let spaceID = space?.id ?? HerdrDocument.newId("sp"), tabID = HerdrDocument.newId("tb")
+            ?? (machine == nil ? FileManager.default.homeDirectoryForCurrentUser.path : nil)
+        // Herdr's ids as that machine's document has them; here with `<machine>/` in front.
+        let spaceID = space.map { HerdrDocument.split($0.id).id } ?? HerdrDocument.newId("sp"), tabID = HerdrDocument.newId("tb")
+        let here = { (id: String) in machine.map { "\($0)/\(id)" } ?? id }
         let labels: JSON = ["herdr.space": .string(spaceID), "herdr.tab": .string(tabID)]
         let env: JSON = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "TERM_PROGRAM": "herdr"]
-        var params: JSON = ["cwd": .string(cwd), "keep": true, "labels": labels, "env": env]
+        var params: JSON = ["keep": true, "labels": labels, "env": env]
+        if let cwd { params["cwd"] = .string(cwd) }
+        if let machine { params["on"] = .string(machine) }
         if let argv { params["argv"] = .array(argv.map(JSON.string)) }
+        if let line { params["line"] = .string(line) }
         starting.insert(tabID)
         onStarted[tabID] = started
         let result: JSON
@@ -350,19 +365,24 @@ public final class HerdrStore {
         }
         // Show it now: a provisional record until herdr-core's `created` event (the full
         // one) arrives, and a pending tab until Herdr writes it into its document.
-        events.provisional(["address": .string(address), "state": "live", "cwd": .string(cwd), "labels": labels,
-                            "created_ms": .number(Date().timeIntervalSince1970 * 1000)])
+        var record: JSON = ["address": .string(address), "state": "live", "labels": labels,
+                            "created_ms": .number(Date().timeIntervalSince1970 * 1000)]
+        if let cwd { record["cwd"] = .string(cwd) }
+        events.provisional(record)
         terminals = events.byAddress; Hitches.changed("store.terminals")
-        pendingTabs.append(PendingTab(space: spaceID, folder: cwd, tab: SpaceTab(id: tabID, name: "", index: 0, terminals: [address])))
+        pendingTabs.append(PendingTab(space: here(spaceID), folder: cwd, tab: SpaceTab(id: here(tabID), name: "", index: 0, terminals: [address])))
         onStarted.removeValue(forKey: tabID)?(address)
         // Shown and selectable now; Herdr's document follows (reconcile adopts it if this fails),
         // one tab after the other: ⌘T held starts many, and racing writes would put them in
         // the order they won, not the order they were made.
         let before = tabWrites
+        let local = HerdrDocument.split(address).id
         tabWrites = Task {
             await before?.value
             defer { starting.remove(tabID); reconcile() }
-            try? await editDocument { HerdrDocument.adding(terminal: address, tab: tabID, space: spaceID, folder: cwd, name: name, in: $0) }
+            try? await editDocument(on: machine) {
+                HerdrDocument.adding(terminal: local, tab: tabID, space: spaceID, folder: cwd ?? "", name: name, in: $0)
+            }
         }
         return address
     }

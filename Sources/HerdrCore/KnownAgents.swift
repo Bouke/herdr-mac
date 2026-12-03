@@ -89,6 +89,13 @@ public enum KnownAgents {
         return [launcher(shell), "-l", "-i", "-c", "\(Shell.line(command)) || exec \(then)"]
     }
 
+    /// The same for another machine, whose shell isn't known here: a line for its `sh -c`
+    /// that runs the command in the account's own shell (`$SHELL`), there.
+    /// (Inside, plain `"$SHELL"`: fish has no `${…:-…}`.)
+    public static func line(running command: [String]) -> String {
+        "exec \"${SHELL:-/bin/sh}\" -l -i -c \(Shell.quote("\(Shell.line(command)) || exec \"$SHELL\" -l -i"))"
+    }
+
     /// The shell agents start in: the person's when it's one whose `-l -i -c` and `||` are
     /// known (Herdr's list), else sh.
     static func launcher(_ shell: String) -> String {

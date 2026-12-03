@@ -195,7 +195,7 @@ struct SpaceHeader: View, Equatable {
         // trailing mark never lines up.
         HStack(spacing: 5) {
             if renaming == .space(space.id) {
-                RenameField(name: space.name, placeholder: store.displayName(space)) { rename(.space(space.id), $0) }
+                RenameField(name: store.displayName(space), placeholder: store.displayName(space)) { rename(.space(space.id), $0) }
             } else {
                 Text(store.displayName(space))
                 SpaceStatus(addresses: space.tabs.flatMap(\.terminals))
@@ -319,25 +319,37 @@ enum Renaming: Equatable {
     case space(String), tab(String), pane(String)
 }
 
-/// A name being edited where it shows, as in the Finder: Return keeps it, Esc goes back,
-/// clicking elsewhere keeps it. Empty: Herdr's own name.
+/// A name being edited where it shows, as in the Finder: it starts as shown, all selected;
+/// Return keeps it, Esc goes back, clicking elsewhere keeps it. Kept as it was: nothing
+/// changes (a program's title doesn't become a name of its own). Empty: Herdr's own name.
 struct RenameField: View {
+    /// The name as the row shows it.
     let name: String
+    /// What emptying it gives.
     let placeholder: String
     let done: (String?) -> Void
-    @State private var text = ""
+    @State private var text: String
     @State private var finished = false
     @FocusState private var focused: Bool
+
+    init(name: String, placeholder: String, done: @escaping (String?) -> Void) {
+        self.name = name
+        self.placeholder = placeholder
+        self.done = done
+        // There before it takes the keyboard, which selects it all.
+        _text = State(initialValue: name)
+    }
 
     var body: some View {
         // Plain, in the row's own font, so the row keeps its height (as the Finder's).
         TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
+            // Square, white, a thin edge: Mail's and the Finder's.
             .padding(.horizontal, 2)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accentColor, lineWidth: 1.5))
+            .background(Color(nsColor: .textBackgroundColor))
+            .border(Color(nsColor: .separatorColor))
             .focused($focused)
-            .onAppear { text = name; focused = true }
+            .onAppear { focused = true }
             .onSubmit { finish(text) }
             .onExitCommand { finish(nil) }
             .onChange(of: focused) { _, now in if !now { finish(text) } }
@@ -348,7 +360,7 @@ struct RenameField: View {
     private func finish(_ value: String?) {
         guard !finished else { return }
         finished = true
-        done(value)
+        done(value == name ? nil : value)
     }
 }
 
@@ -459,7 +471,7 @@ struct TerminalRow: View, Equatable {
             ProgramIcon(terminal: terminal)
             VStack(alignment: .leading, spacing: 1) {
                 if renaming == .pane(terminal.address) {
-                    RenameField(name: paneName ?? "", placeholder: terminal.displayName) { rename(.pane(terminal.address), $0) }
+                    RenameField(name: paneName ?? terminal.displayName, placeholder: terminal.displayName) { rename(.pane(terminal.address), $0) }
                 } else {
                     Text(paneName ?? terminal.displayName).lineLimit(1)
                         // Done and seen, idle, or a shell at its prompt: nothing to look at, lighter.
@@ -471,7 +483,7 @@ struct TerminalRow: View, Equatable {
                 }
                 // A tab is renamed on its first row, where its name shows.
                 if let tab, renaming == .tab(tab.id), tab.terminals.first == terminal.address {
-                    RenameField(name: tab.name, placeholder: "Tab \(tab.index + 1)") { rename(.tab(tab.id), $0) }
+                    RenameField(name: tab.displayName, placeholder: "Tab \(tab.index + 1)") { rename(.tab(tab.id), $0) }
                         .font(.caption)
                 } else {
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)

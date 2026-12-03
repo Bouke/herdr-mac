@@ -24,8 +24,14 @@ public final class HerdrStore {
         }
         for address in models.keys where terminals[address] == nil { models[address] = nil }
         let live = liveTerminals.map(\.address)
-        if live != liveAddresses { liveAddresses = live }
+        if live != liveAddresses {
+            liveAddresses = live
+            // A machine's terminals came or went: it connected or dropped.
+            let reached = Set(live.compactMap { HerdrDocument.split($0).machine })
+            if reached != reachedMachines { reachedMachines = reached; refreshMachines() }
+        }
     }
+    @ObservationIgnored private var reachedMachines: Set<String> = []
     /// Herdr's spaces and tabs: its document, plus tabs this app started that aren't in the
     /// document yet (shown at once, not after the round trip), plus labelled terminals no tab
     /// holds until they're adopted. Kept, not worked out on each read: every sidebar row
@@ -34,9 +40,17 @@ public final class HerdrStore {
     private var documentSpaces: [Space] = [] { didSet { mergeSpaces() } }
     private var pendingTabs: [PendingTab] = [] { didSet { mergeSpaces() } }
 
+    /// Other machines herdr-core reaches, by name. Their spaces follow this Mac's in `spaces`.
+    public private(set) var machines: [Machine] = [] { didSet { mergeSpaces() } }
+    /// Each machine's spaces, from its own core's document: the last one read, kept while
+    /// the machine can't be reached.
+    private var machineSpaces: [String: [Space]] = [:] { didSet { mergeSpaces() } }
+    @ObservationIgnored private var machineVersions: [String: Int] = [:]
+
     private func mergeSpaces() {
-        let placed = Set(documentSpaces.flatMap { $0.tabs.flatMap(\.terminals) })
-        let merged = HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed))
+        let remote = machines.flatMap { machineSpaces[$0.name] ?? [] }
+        let placed = Set((documentSpaces + remote).flatMap { $0.tabs.flatMap(\.terminals) })
+        let merged = HerdrDocument.merge(documentSpaces, pending: pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed)) + remote
         if merged != spaces { spaces = merged; Hitches.changed("store.spaces") }
     }
     public private(set) var documentVersion: Int = 0
@@ -122,6 +136,7 @@ public final class HerdrStore {
             }
             client.credit(channel: channel, bytes: 1 << 20)
             await reloadDocument(from: client)
+            await reloadMachines(from: client)
         } catch {
             if self.client === client { fail("\(error)") }
         }
@@ -141,7 +156,11 @@ public final class HerdrStore {
                 }
                 reconcile()
             }
-            if pushed.docs { Task { await reloadDocument(from: client) } }
+            // The stream brings other machines' document changes too, without saying whose.
+            if pushed.docs {
+                Task { await reloadDocument(from: client) }
+                for m in machines where m.connected { Task { await reloadDocument(on: m.name, from: client) } }
+            }
         case .closed, .lost:
             fail("the event stream ended")
         }
@@ -170,6 +189,35 @@ public final class HerdrStore {
         if !documentLoaded { documentLoaded = true; reconcile() }
     }
 
+    /// Reads which machines there are and how they're reached, and the documents of those
+    /// that came: when their terminals come or go, a document changed, or the app comes
+    /// forward. Not on a timer: a machine that changes without either waits until then.
+    public func refreshMachines() {
+        guard let client else { return }
+        Task { await reloadMachines(from: client) }
+    }
+
+    private func reloadMachines(from client: HcClient) async {
+        guard let result = try? await client.call("machine.list", [:]), self.client === client else { return }
+        let list = Machine.list(from: result)
+        let came = list.filter { m in m.connected && machines.first { $0.name == m.name }?.connected != true }
+        if list != machines { machines = list }
+        let names = Set(list.map(\.name))
+        if machineSpaces.keys.contains(where: { !names.contains($0) }) { machineSpaces = machineSpaces.filter { names.contains($0.key) } }
+        for m in came { Task { await reloadDocument(on: m.name, from: client) } }
+    }
+
+    /// A machine's own document, as `reloadDocument` reads this Mac's.
+    private func reloadDocument(on machine: String, from client: HcClient) async {
+        guard let doc = try? await client.call("doc.get", ["name": .string(HerdrDocument.name), "on": .string(machine)]),
+              self.client === client else { return }
+        let version = doc["version"].int ?? 0
+        guard version >= machineVersions[machine] ?? 0 else { return }
+        machineVersions[machine] = version
+        let spaces = HerdrDocument.spaces(from: doc["value"], machine: machine)
+        if machineSpaces[machine] != spaces { machineSpaces[machine] = spaces }
+    }
+
     // MARK: Reading
 
     public var liveTerminals: [CoreTerminal] { Self.live(terminals) }
@@ -179,16 +227,17 @@ public final class HerdrStore {
         terminals.values.filter(\.isLive).sorted { ($0.raw["created_ms"].double ?? 0) < ($1.raw["created_ms"].double ?? 0) }
     }
 
-    /// Live terminals no Herdr tab shows (sub-agents, terminals started elsewhere).
-    /// Live terminals no tab shows, oldest first.
+    /// Live terminals of this Mac no Herdr tab shows (sub-agents, terminals started
+    /// elsewhere), oldest first. Another machine's show only in its tabs, as in Herdr: its
+    /// agents' helpers would fill the list.
     public var looseAddresses: [String] {
         let placed = Set(spaces.flatMap { $0.tabs.flatMap(\.terminals) })
-        return liveAddresses.filter { !placed.contains($0) }
+        return liveAddresses.filter { !placed.contains($0) && HerdrDocument.split($0).machine == nil }
     }
 
     public var looseTerminals: [CoreTerminal] {
         let placed = Set(spaces.flatMap { $0.tabs.flatMap(\.terminals) })
-        return liveTerminals.filter { !placed.contains($0.address) }
+        return liveTerminals.filter { !placed.contains($0.address) && HerdrDocument.split($0.address).machine == nil }
     }
 
     /// The sidebar's order for navigation: spaces → tabs → live terminals, then loose ones.
@@ -242,6 +291,7 @@ public final class HerdrStore {
     public func newShell(in space: Space?, folder: String? = nil, name: String = "", argv: [String]? = nil,
                          started: ((String) -> Void)? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
+        if let machine = space?.machine { throw HcError("starting a terminal on \(machine) isn't there yet") }
         let cwd = folder ?? space.flatMap { s in s.folder ?? s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } }
             ?? FileManager.default.homeDirectoryForCurrentUser.path
         let spaceID = space?.id ?? HerdrDocument.newId("sp"), tabID = HerdrDocument.newId("tb")
@@ -304,7 +354,8 @@ public final class HerdrStore {
         guard let client else { throw HcError("not connected") }
         if let tabID {
             pendingTabs.removeAll { $0.tab.id == tabID }
-            try await editDocument { HerdrDocument.removing(tab: tabID, in: $0) }
+            let (machine, id) = HerdrDocument.split(tabID)
+            try await editDocument(on: machine) { HerdrDocument.removing(tab: id, in: $0) }
         }
         for address in addresses { _ = try await client.call("terminal.kill", ["terminal": .string(address)]) }
     }
@@ -314,22 +365,26 @@ public final class HerdrStore {
     public func closeSpace(id: String, terminals addresses: [String]) async throws {
         guard let client else { throw HcError("not connected") }
         pendingTabs.removeAll { $0.space == id }
-        try await editDocument { HerdrDocument.removing(space: id, in: $0) }
+        let (machine, local) = HerdrDocument.split(id)
+        try await editDocument(on: machine) { HerdrDocument.removing(space: local, in: $0) }
         for address in addresses { _ = try await client.call("terminal.kill", ["terminal": .string(address)]) }
     }
 
     /// Moves a tab, within its space or to another. Its terminals get the new space's
     /// `herdr.space` label too, so they'd stay there should the document ever lose them.
+    /// Only within a machine: each keeps its own spaces, and its terminals run there.
     public func moveTab(_ id: String, to space: String, at index: Int?) async throws {
         guard let client else { throw HcError("not connected") }
+        let (machine, tab) = HerdrDocument.split(id), (spaceMachine, target) = HerdrDocument.split(space)
+        guard machine == spaceMachine else { throw HcError("a tab stays on its machine") }
         var moved: JSON?
-        try await editDocument { value in
-            moved = HerdrDocument.moving(tab: id, to: space, at: index, in: value)
+        try await editDocument(on: machine) { value in
+            moved = HerdrDocument.moving(tab: tab, to: target, at: index, in: value)
             return moved
         }
-        let addresses = moved.map { HerdrDocument.spaces(from: $0).flatMap(\.tabs).first { $0.id == id }?.terminals ?? [] } ?? []
+        let addresses = moved.map { HerdrDocument.spaces(from: $0, machine: machine).flatMap(\.tabs).first { $0.id == id }?.terminals ?? [] } ?? []
         for t in addresses {
-            _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
+            _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(target)]])
         }
     }
 
@@ -337,9 +392,13 @@ public final class HerdrStore {
     public func moveTabToNewSpace(_ id: String) async throws {
         guard let client else { throw HcError("not connected") }
         let tab = spaces.flatMap(\.tabs).first { $0.id == id }
-        let folder = tab?.terminals.first.flatMap { terminals[$0]?.cwd } ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let (machine, local) = HerdrDocument.split(id)
+        // Where its terminal is, else its space's folder; this Mac's home is no other machine's.
+        let folder = tab?.terminals.first.flatMap { terminals[$0]?.cwd }
+            ?? spaces.first { $0.tabs.contains { $0.id == id } }?.folder
+            ?? FileManager.default.homeDirectoryForCurrentUser.path
         let space = HerdrDocument.newId("sp")
-        try await editDocument { HerdrDocument.moving(tab: id, toNewSpace: space, folder: folder, in: $0) }
+        try await editDocument(on: machine) { HerdrDocument.moving(tab: local, toNewSpace: space, folder: folder, in: $0) }
         for t in tab?.terminals ?? [] {
             _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
         }
@@ -347,12 +406,14 @@ public final class HerdrStore {
 
     /// Names a space or tab (empty: Herdr's own name again).
     public func rename(_ id: String, to name: String) async throws {
-        try await editDocument { HerdrDocument.renaming(id, to: name, in: $0) }
+        let (machine, local) = HerdrDocument.split(id)
+        try await editDocument(on: machine) { HerdrDocument.renaming(local, to: name, in: $0) }
     }
 
     /// Names the pane showing a terminal (empty: the program's title again).
     public func renamePane(of terminal: String, to name: String) async throws {
-        try await editDocument { HerdrDocument.renaming(pane: terminal, to: name, in: $0) }
+        let (machine, local) = HerdrDocument.split(terminal)
+        try await editDocument(on: machine) { HerdrDocument.renaming(pane: local, to: name, in: $0) }
     }
 
     // MARK: Herdr's document
@@ -361,20 +422,26 @@ public final class HerdrStore {
     /// read it, change it, write it with the version read. When someone else (herdr-app,
     /// another window) wrote in between, the core refuses (`conflict`) and it starts over
     /// from their version; a running herdr-app takes the new one. `change` returns nil when
-    /// there's nothing to do (someone got there first).
-    func editDocument(_ change: (JSON) -> JSON?) async throws {
+    /// there's nothing to do (someone got there first). `machine`: another machine's own
+    /// document (nil: this Mac's), in that machine's ids.
+    func editDocument(on machine: String? = nil, _ change: (JSON) -> JSON?) async throws {
         guard let client else { throw HcError("not connected") }
+        var which: JSON = ["name": .string(HerdrDocument.name)]
+        if let machine { which["on"] = .string(machine) }
         for _ in 0..<5 {
-            let doc = try await client.call("doc.get", ["name": .string(HerdrDocument.name)])
+            let doc = try await client.call("doc.get", which)
             guard let version = doc["version"].int else { throw HcError("Herdr's document has no version") }
             let current = doc["value"].isNull ? JSON.object(["spaces": .array([])]) : doc["value"]
             guard let changed = change(current), changed != current else { return }
+            var write = which
+            write["version"] = .number(Double(version))
+            write["value"] = changed
             do {
-                _ = try await client.call("doc.set", ["name": .string(HerdrDocument.name), "version": .number(Double(version)), "value": changed])
+                _ = try await client.call("doc.set", write)
             } catch let error as HcError where error.kind == "conflict" {
                 continue
             }
-            await reloadDocument(from: client)
+            if let machine { await reloadDocument(on: machine, from: client) } else { await reloadDocument(from: client) }
             return
         }
         throw HcError("Herdr's document kept changing; try again")

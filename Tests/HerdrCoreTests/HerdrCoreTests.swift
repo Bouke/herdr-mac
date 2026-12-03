@@ -203,6 +203,32 @@ import Testing
     #expect(tabs[0].tab.terminals == ["t1", "t2"])
     let spaces = HerdrDocument.merge([], pending: tabs)
     #expect(spaces.map(\.id) == ["sp1"] && spaces[0].tabs.count == 2)
+    let remote = HerdrDocument.labelledTabs([try t("air/t1", "sp9", "tb9", 7)], placed: [])
+    #expect(remote.isEmpty, "another machine's terminal names that machine's spaces, not this Mac's")
+}
+
+@Test func anotherMachinesDocumentKeepsItsIdsApart() throws {
+    let doc = try JSON.parse(Data(#"""
+        {"spaces": [{"id": "sp1", "name": "", "folder": "/Users/b/x", "tabs": [{"id": "tb1", "name": "",
+          "root": {"type": "row", "children": [{"type": "block", "content": {"terminal": "t1"}},
+                                                 {"type": "block", "title": "logs", "content": {"terminal": "t2"}}]}}]}]}
+        """#.utf8))
+    let here = HerdrDocument.spaces(from: doc)
+    #expect(here[0].id == "sp1" && here[0].machine == nil && here[0].tabs[0].terminals == ["t1", "t2"])
+    let there = HerdrDocument.spaces(from: doc, machine: "air")
+    #expect(there[0].id == "air/sp1" && there[0].machine == "air" && there[0].folder == "/Users/b/x")
+    #expect(there[0].tabs[0].id == "air/tb1" && there[0].tabs[0].terminals == ["air/t1", "air/t2"])
+    #expect(there[0].tabs[0].paneNames == ["air/t2": "logs"])
+    #expect(HerdrDocument.split("air/tb1") == ("air", "tb1") && HerdrDocument.split("t7") == (nil, "t7"))
+}
+
+@Test func machinesThatStayByName() throws {
+    let list = Machine.list(from: try JSON.parse(Data(#"""
+        {"machines": [{"name": "vps", "state": "needs_login"}, {"name": "sandbox", "state": "connected", "temporary": true},
+                      {"name": "air", "state": "connected"}]}
+        """#.utf8)))
+    #expect(list.map(\.name) == ["air", "vps"], "sorted, short-lived ones left out")
+    #expect(list[0].connected && !list[1].connected)
 }
 
 @Test func attentionFollowsHerdrsRule() {

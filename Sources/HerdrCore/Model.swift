@@ -68,8 +68,28 @@ public struct Space: Identifiable, Sendable, Equatable {
     public let id: String
     public var name: String
     public var folder: String?
+    /// The machine it is on (nil: this Mac). Its ids and terminals then start with `<machine>/`.
     public var machine: String?
     public var tabs: [SpaceTab]
+}
+
+/// Another machine herdr-core reaches (over ssh), as `machine.list` reports it.
+public struct Machine: Identifiable, Sendable, Equatable {
+    public var id: String { name }
+    /// What this core calls it: `rohan` in `rohan/t7`.
+    public let name: String
+    /// connecting, connected, needs_login or unreachable.
+    public let state: String
+    public var connected: Bool { state == "connected" }
+
+    /// The machines that stay, by name (as Herdr orders them); short-lived ones (`--temp`, an
+    /// agent's sandbox) are left out, as Herdr leaves them out.
+    public static func list(from result: JSON) -> [Machine] {
+        (result["machines"].array ?? []).compactMap { m -> Machine? in
+            guard m["temporary"].bool != true, let name = m["name"].string else { return nil }
+            return Machine(name: name, state: m["state"].string ?? "unreachable")
+        }.sorted { $0.name < $1.name }
+    }
 }
 
 /// A space that closed (its last tab closed or moved away), as Herdr keeps them in `recent`:
@@ -116,8 +136,12 @@ public struct PendingTab: Equatable, Sendable {
 public enum HerdrDocument {
     public static let name = "herdr-app"
 
-    public static func spaces(from value: JSON) -> [Space] {
-        (value["spaces"].array ?? []).compactMap { s in
+    /// `machine`: whose document it is (nil: this Mac's). Each machine's core keeps its own,
+    /// with ids and terminals of its own; here they get `<machine>/` in front, as herdr-app
+    /// shows them, so they never meet this Mac's.
+    public static func spaces(from value: JSON, machine: String? = nil) -> [Space] {
+        let on = { (id: String) in machine.map { "\($0)/\(id)" } ?? id }
+        return (value["spaces"].array ?? []).compactMap { s in
             guard let id = s["id"].string else { return nil }
             let tabs = (s["tabs"].array ?? []).enumerated().compactMap { i, t -> SpaceTab? in
                 guard let tid = t["id"].string else { return nil }
@@ -125,11 +149,19 @@ public enum HerdrDocument {
                 collect(t["root"], into: &addresses)
                 var names: [String: String] = [:]
                 collectTitles(t["root"], into: &names)
-                return SpaceTab(id: tid, name: t["name"].string ?? "", index: i, terminals: addresses, paneNames: names)
+                return SpaceTab(id: on(tid), name: t["name"].string ?? "", index: i, terminals: addresses.map(on),
+                                paneNames: Dictionary(uniqueKeysWithValues: names.map { (on($0.key), $0.value) }))
             }
-            return Space(id: id, name: s["name"].string ?? "", folder: s["folder"].string,
-                         machine: s["machine"].string, tabs: tabs)
+            return Space(id: on(id), name: s["name"].string ?? "", folder: s["folder"].string,
+                         machine: machine ?? s["machine"].string, tabs: tabs)
         }
+    }
+
+    /// An id or terminal address as shown here (`rohan/t7`): its machine (nil: this Mac) and
+    /// what that machine's own document calls it (`t7`).
+    public static func split(_ id: String) -> (machine: String?, id: String) {
+        guard let slash = id.firstIndex(of: "/") else { return (nil, id) }
+        return (String(id[..<slash]), String(id[id.index(after: slash)...]))
     }
 
     static func collect(_ node: JSON, into out: inout [String]) {
@@ -164,8 +196,9 @@ public enum HerdrDocument {
     /// herdr-app isn't running to write them into its document. Oldest terminal first.
     public static func labelledTabs(_ terminals: [CoreTerminal], placed: Set<String>) -> [PendingTab] {
         var tabs: [PendingTab] = []
+        // Another machine's terminals carry the ids of that machine's document, not this one's.
         for t in terminals.filter(\.isLive).sorted(by: { ($0.raw["created_ms"].double ?? 0) < ($1.raw["created_ms"].double ?? 0) })
-        where !placed.contains(t.address) {
+        where !placed.contains(t.address) && split(t.address).machine == nil {
             guard let space = t.label("herdr.space"), let tab = t.label("herdr.tab") else { continue }
             if let i = tabs.firstIndex(where: { $0.tab.id == tab }) {
                 var p = tabs[i].tab

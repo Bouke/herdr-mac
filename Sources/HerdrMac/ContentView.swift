@@ -79,7 +79,11 @@ struct ContentView: View {
         // Looking at a finished agent marks it seen, as in Herdr: on selecting it, when it
         // finishes while shown, and when the app comes forward with it shown.
         .onChange(of: selectedTerminal?.needsSeen) { markSelectedSeen() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in markSelectedSeen() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            markSelectedSeen()
+            // Other machines come and go without a word: looked at again when the app comes forward.
+            store.refreshMachines()
+        }
         .onChange(of: selection, initial: true) { _, address in
             // Another row picked while renaming: the name typed so far is kept (RenameField).
             if renaming != nil { renaming = nil }

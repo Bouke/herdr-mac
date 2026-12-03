@@ -40,39 +40,11 @@ struct Sidebar: View {
 
     private var list: some View {
         List(selection: $selection) {
-            ForEach(store.spaces) { space in
-                Section(isExpanded: expanded(space)) {
-                    let rows = rows(of: space)
-                    ForEach(rows, id: \.address) { row in
-                        TerminalRow(terminal: store.model(row.address)!, tab: row.tab, split: row.tab.terminals.count > 1,
-                                    renaming: $renaming, rename: rename, selected: selection == row.address)
-                            .equatable()
-                            .tag(row.address)
-                            .id(row.address)
-                            // A row drags its whole tab (a split tab's rows move together).
-                            .draggable(TabDrag(id: row.tab.id))
-                            // About this row: its session and its tab.
-                            .contextMenu {
-                                Button("Rename…") { renaming = .pane(row.address) }
-                                Menu("Move To") {
-                                    ForEach(store.spaces.filter { $0.id != space.id && $0.machine == nil }) { other in
-                                        Button(store.displayName(other)) { moveTab(row.tab.id, to: other) }
-                                    }
-                                    Divider()
-                                    Button("New Space") { moveToNewSpace(row.tab.id) }
-                                }
-                                Divider()
-                                Button("Close Tab") { closeTab(row.address) }
-                            }
-                    }
-                    // Dropped between rows, here or in another space: the tab moves there,
-                    // with the list's own insertion line showing where.
-                    .dropDestination(for: TabDrag.self) { items, index in
-                        if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
-                    }
-                } header: {
-                    SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace).equatable()
-                }
+            // This Mac's spaces, then each other machine's under its name, as in Herdr.
+            ForEach(store.spaces.filter { $0.machine == nil }) { space in spaceSection(space) }
+            ForEach(store.machines) { machine in
+                Section {} header: { MachineHeader(machine: machine) }
+                ForEach(store.spaces.filter { $0.machine == machine.name }) { space in spaceSection(space) }
             }
             // While a tab is dragged, under the last space: drop it there for a space of its own.
             if dragWatch.dragging {
@@ -107,6 +79,67 @@ struct Sidebar: View {
             if case .connected = store.connection, store.spaces.isEmpty, store.liveAddresses.isEmpty {
                 ContentUnavailableView("No terminals", systemImage: "terminal")
             }
+        }
+    }
+
+    private func spaceSection(_ space: Space) -> some View {
+        Section(isExpanded: expanded(space)) {
+            let rows = rows(of: space)
+            ForEach(rows, id: \.address) { row in
+                TerminalRow(terminal: store.model(row.address)!, tab: row.tab, split: row.tab.terminals.count > 1,
+                            renaming: $renaming, rename: rename, selected: selection == row.address)
+                    .equatable()
+                    .tag(row.address)
+                    .id(row.address)
+                    // A row drags its whole tab (a split tab's rows move together).
+                    .draggable(TabDrag(id: row.tab.id))
+                    // About this row: its session and its tab.
+                    .contextMenu {
+                        Button("Rename…") { renaming = .pane(row.address) }
+                        Menu("Move To") {
+                            // A tab stays on its machine.
+                            ForEach(store.spaces.filter { $0.id != space.id && $0.machine == space.machine }) { other in
+                                Button(store.displayName(other)) { moveTab(row.tab.id, to: other) }
+                            }
+                            Divider()
+                            Button("New Space") { moveToNewSpace(row.tab.id) }
+                        }
+                        Divider()
+                        Button("Close Tab") { closeTab(row.address) }
+                    }
+            }
+            // Dropped between rows, here or in another space: the tab moves there,
+            // with the list's own insertion line showing where.
+            .dropDestination(for: TabDrag.self) { items, index in
+                if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
+            }
+        } header: {
+            SpaceHeader(space: space, renaming: $renaming, rename: rename, newTab: newTab, closeSpace: closeSpace).equatable()
+        }
+    }
+}
+
+/// Another machine's name over its spaces, with how it's reached when it isn't.
+struct MachineHeader: View {
+    let machine: Machine
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "desktopcomputer")
+            Text(machine.name)
+            if let why { Text(why).foregroundStyle(.tertiary) }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.top, 8)
+    }
+
+    private var why: String? {
+        switch machine.state {
+        case "connected": nil
+        case "connecting": "Connecting…"
+        case "needs_login": "Needs login"
+        default: "Unreachable"
         }
     }
 }
@@ -201,20 +234,22 @@ struct SpaceHeader: View, Equatable {
                 SpaceStatus(addresses: space.tabs.flatMap(\.terminals))
                     .imageScale(.small)
                 Spacer(minLength: 4)
-                // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
-                // A plain button, as Mail's: a menu here would keep the pointer from the row,
-                // and the system's fold chevron wouldn't show. Agents: the header's menu.
-                Button { newTab(space, nil) } label: {
-                    Image(systemName: "rectangle.badge.plus")
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 18)
-                        .contentShape(Rectangle())
+                if space.machine == nil {
+                    // As Mail's folder.badge.plus on a mailbox header: secondary, at the trailing edge.
+                    // A plain button, as Mail's: a menu here would keep the pointer from the row,
+                    // and the system's fold chevron wouldn't show. Agents: the header's menu.
+                    Button { newTab(space, nil) } label: {
+                        Image(systemName: "rectangle.badge.plus")
+                            .font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 8)
+                    .help("New tab in \(store.displayName(space))")
+                    .opacity(hovered || Self.alwaysShown ? 1 : 0)
                 }
-                .buttonStyle(.plain)
-                .padding(.trailing, 8)
-                .help("New tab in \(store.displayName(space))")
-                .opacity(hovered || Self.alwaysShown ? 1 : 0)
             }
         }
         // Room around the name, as Mail's group headers have (the list's own is tight).
@@ -224,8 +259,11 @@ struct SpaceHeader: View, Equatable {
         .background(RowHover(hovered: $hovered))
         // No double-click to rename: waiting for a second click slowed folding down.
         .contextMenu {
-            Button("New Tab") { newTab(space, nil) }
-            Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
+            // Starting terminals on another machine comes later.
+            if space.machine == nil {
+                Button("New Tab") { newTab(space, nil) }
+                Menu("New Tab With") { NewTabItems { newTab(space, $0) } }
+            }
             Button("Rename Space…") { renaming = .space(space.id) }
             Divider()
             Button("Close Space…") { closeSpace(space) }

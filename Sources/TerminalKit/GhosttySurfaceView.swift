@@ -12,6 +12,8 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     public var workingDirectory: (() -> String?)?
     /// Its find bar (⌘F), which Ghostty's search answers.
     public internal(set) weak var find: TerminalFind?
+    /// Set for a terminal on another machine: what's pasted or dropped as files goes there.
+    var remoteFiles: RemoteFiles?
 
     private var markedText = NSMutableAttributedString()
     private var keyTextAccumulator: [String]?
@@ -296,6 +298,14 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard shown, let surface else { return false }
+        if let remoteFiles {
+            let files = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            if !files.isEmpty {
+                pasteThere(files, temporary: false, with: remoteFiles)
+                window?.makeFirstResponder(self)
+                return true
+            }
+        }
         let parts = (sender.draggingPasteboard.pasteboardItems ?? []).compactMap { item -> String? in
             if let plist = item.propertyList(forType: .fileURL),
                let url = NSURL(pasteboardPropertyList: plist, ofType: .fileURL) as URL?, url.isFileURL {
@@ -311,7 +321,7 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     }
 
     /// Backslashes before shell-special characters, as Ghostty pastes dropped paths.
-    static func escapeForShell(_ path: String) -> String {
+    nonisolated static func escapeForShell(_ path: String) -> String {
         var out = ""
         for c in path {
             if "\\ ()[]{}<>\"'`!#$&;|*?\t".contains(c) { out.append("\\") }
@@ -463,9 +473,14 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         if !(Self.clipboardIsImageOnly && sendControlV(event)) { paste(nil) }
     }
 
-    /// Herdr's `terminal.paste_image`: ctrl+V to the program, which reads the clipboard.
+    /// Herdr's `terminal.paste_image`: ctrl+V to the program, which reads the clipboard. On
+    /// another machine it would read that machine's: the image goes there, its path is pasted.
     @discardableResult
     public func sendControlV(_ event: NSEvent) -> Bool {
+        if let remoteFiles, let image = RemoteFiles.clipboardImage() {
+            pasteThere([image], temporary: true, with: remoteFiles)
+            return true
+        }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let key = NSEvent.keyEvent(with: type, location: event.locationInWindow, modifierFlags: .control,
                                              timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
@@ -474,6 +489,18 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
             type == .keyDown ? keyDown(with: key) : keyUp(with: key)
         }
         return true
+    }
+
+    /// Sends files to the terminal's machine, then pastes their paths there (as a drop
+    /// pastes paths here). Nothing arrived: the Mac's beep (why is in the log).
+    private func pasteThere(_ files: [URL], temporary: Bool, with remote: RemoteFiles) {
+        Task { [weak self] in
+            let paths = await remote.send(files, temporary: temporary)
+            guard let self, let surface = self.surface else { return }
+            guard !paths.isEmpty else { return NSSound.beep() }
+            let text = paths.joined(separator: " ")
+            text.withCString { ghostty_surface_paste_text(surface, $0, UInt(text.utf8.count)) }
+        }
     }
 
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {

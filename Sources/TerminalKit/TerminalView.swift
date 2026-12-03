@@ -71,6 +71,7 @@ private struct Surface: NSViewRepresentable {
         view.workingDirectory = cwd
         view.find = find
         find.surface = view
+        view.remoteFiles = RemoteFiles(address: address, hcPath: hcPath)
         view.setVisible(active)
         view.wantsKeyboard = active && keyboard
         return view

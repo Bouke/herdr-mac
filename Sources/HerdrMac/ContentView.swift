@@ -93,6 +93,12 @@ struct ContentView: View {
             if let address { memory.note(address, in: store.navGroups) }
         }
         // A clicked notification shows its terminal.
+        // A session link shows its terminal, in this window rather than a new one.
+        .onOpenURL { url in
+            guard let address = SessionLink.terminal(in: url, scheme: Links.scheme) else { return }
+            if store.terminals[address]?.isLive == true { selection = address } else { Links.wanted = address }
+        }
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onReceive(NotificationCenter.default.publisher(for: Alerts.showTerminal)) { note in
             if let address = note.object as? String, store.terminals[address]?.isLive == true { selection = address }
         }
@@ -258,6 +264,12 @@ struct ContentView: View {
         ? "HerdrMac Shown Terminal" : "HerdrMac Shown Terminal (test)"
 
     private func selectFirstIfNeeded() {
+        // A link asked for it before it was here (launching, or just started by another app).
+        if let wanted = Links.wanted, store.terminals[wanted]?.isLive == true {
+            Links.wanted = nil
+            selection = wanted
+            return
+        }
         #if DEBUG
         // `--select <address>` on launch picks a terminal (for testing).
         let args = CommandLine.arguments

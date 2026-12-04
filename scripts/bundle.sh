@@ -47,6 +47,9 @@ cp LICENSE NOTICE "$APP/Contents/Resources/"
 # open them when clicked (not the installed release), their own permission prompts.
 ID=local.herdr-mac.prototype NAME="Herdr (Mac prototype)"
 [ "$CONFIG" = debug ] && ID=$ID.debug NAME="$NAME (debug)"
+# Session links (herdr-mac://terminal/t7); a debug build has its own, as its own bundle id.
+SCHEME=herdr-mac
+[ "$CONFIG" = debug ] && SCHEME=herdr-mac-debug
 cat > "$APP/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,6 +67,10 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to Machine lists the Macs on this network you can log in to.</string>
   <key>NSBonjourServices</key><array><string>_ssh._tcp</string></array>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>Herdr session</string>
+    <key>CFBundleURLSchemes</key><array><string>$SCHEME</string></array>
+  </dict></array>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST

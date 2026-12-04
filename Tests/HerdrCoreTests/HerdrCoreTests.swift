@@ -470,3 +470,14 @@ import Testing
                                        environment: ["SHELL": "/bin/zsh", "PATH": "/usr/bin:/bin"], timeout: 10)
     #expect(out.code == 0 && out.text.hasSuffix("it's|here|"))
 }
+
+@Test func sessionLinksNameATerminalHereOrOnAnotherMachine() {
+    for address in ["t7", "rohan/t7"] {
+        let url = SessionLink.url(scheme: "herdr-mac", terminal: address)!
+        #expect(url.absoluteString == "herdr-mac://terminal/\(address)")
+        #expect(SessionLink.terminal(in: url, scheme: "herdr-mac") == address)
+    }
+    #expect(SessionLink.terminal(in: URL(string: "herdr-mac://space/sp1")!, scheme: "herdr-mac") == nil)
+    #expect(SessionLink.terminal(in: URL(string: "herdr-mac-debug://terminal/t7")!, scheme: "herdr-mac") == nil)
+    #expect(SessionLink.terminal(in: URL(string: "herdr-mac://terminal/")!, scheme: "herdr-mac") == nil)
+}

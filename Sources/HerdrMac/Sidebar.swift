@@ -117,6 +117,11 @@ struct Sidebar: View {
                     // About this row: its session and its tab.
                     .contextMenu {
                         Button("Rename…") { renaming = .pane(row.address) }
+                        Button("Copy Link") {
+                            guard let url = Links.url(terminal: row.address) else { return }
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        }
                         Menu("Move To") {
                             // A tab stays on its machine.
                             ForEach(store.spaces.filter { $0.id != space.id && $0.machine == space.machine }) { other in

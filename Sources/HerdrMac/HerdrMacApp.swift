@@ -79,5 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = MainActor.assumeIsolated { GhosttyRuntime.shared }
     }
 
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { MainActor.assumeIsolated { Alerts.shared.dockMenu() } }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

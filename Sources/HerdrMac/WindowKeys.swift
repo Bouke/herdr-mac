@@ -41,6 +41,7 @@ struct WindowKeys: NSViewRepresentable {
         var rename: ((String) -> Void)?
         var selection: String? { didSet { publish() } }
         private var monitor: Any?
+        private var dockNewSpace: NSObjectProtocol?
         /// Keys whose press we took: their release is ours too, so the terminal (by then
         /// another one) never gets a release without its press.
         private var swallowed: Set<UInt16> = []
@@ -50,6 +51,10 @@ struct WindowKeys: NSViewRepresentable {
             stop()
             guard window != nil else { return }
             publish()
+            // The Dock menu's New Space…, asked of the window in front.
+            dockNewSpace = NotificationCenter.default.addObserver(forName: Alerts.newSpace, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.newSpace?() }
+            }
             DebugHarness.trace("monitor installed for window \(window!.windowNumber)")
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
                 guard let self else { return event }
@@ -136,6 +141,8 @@ struct WindowKeys: NSViewRepresentable {
         func stop() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            if let dockNewSpace { NotificationCenter.default.removeObserver(dockNewSpace) }
+            dockNewSpace = nil
             swallowed.removeAll()
             // A later window may get this number: it mustn't inherit what this one showed.
             if let published { Shown.byWindow[published] = nil }

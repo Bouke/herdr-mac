@@ -31,6 +31,8 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
     /// Posted when a notification is clicked; `object` is the terminal's address.
     static let showTerminal = Notification.Name("HerdrMac.showTerminal")
+    /// The Dock menu's New Space…; `object` is the window to ask it in.
+    static let newSpace = Notification.Name("HerdrMac.newSpace")
 
     /// Each terminal's last status word (OSC 7501: working, blocked, error, done, idle).
     private var last: [String: String] = [:]
@@ -65,8 +67,8 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         guard let store else { return }
         let live = store.terminals.values.filter(\.isLive)
         let inSpaces = Set(store.spaces.flatMap { $0.tabs.flatMap(\.terminals) })
-        let news = live.filter { inSpaces.contains($0.address) && (Self.waits($0) || $0.needsSeen) }.count
-        let badge = news > 0 ? String(news) : nil
+        let count = news().count
+        let badge = count > 0 ? String(count) : nil
         if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
         guard !store.terminals.isEmpty else { return }
         // Only terminals in a space ring; a sub-agent reports to its parent.
@@ -82,6 +84,43 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         }
         last = last.filter { address, _ in live.contains { $0.address == address } }
         tidy()
+    }
+
+    /// What the Dock icon counts: the agents in a space waiting for the person or finished
+    /// unseen, in the sidebar's order.
+    private func news() -> [(terminal: CoreTerminal, space: Space, tab: SpaceTab)] {
+        guard let store else { return [] }
+        return store.spaces.flatMap { space in
+            space.tabs.flatMap { tab in
+                tab.terminals.compactMap { address in
+                    store.terminals[address].flatMap { t in
+                        t.isLive && (Self.waits(t) || t.needsSeen) ? (t, space, tab) : nil
+                    }
+                }
+            }
+        }
+    }
+
+    /// The Dock icon's menu, as Messages': New Space…, then what the badge counts, each one
+    /// shown when picked.
+    func dockMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(DockItem("New Space…") {
+            NSApp.activate()
+            guard let window = NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            window.makeKeyAndOrderFront(nil)
+            NotificationCenter.default.post(name: Alerts.newSpace, object: window)
+        })
+        let news = news()
+        if !news.isEmpty { menu.addItem(.separator()) }
+        for (t, space, tab) in news {
+            let name = store.map { "\($0.displayName(space)): \(Self.session(t, tab: tab))" } ?? t.displayName
+            menu.addItem(DockItem("\(name) (\(Self.waits(t) ? "waiting" : "finished"))") {
+                NSApp.activate()
+                NotificationCenter.default.post(name: Alerts.showTerminal, object: t.address)
+            })
+        }
+        return menu
     }
 
     /// Waiting for the person: asking (blocked) or stopped on an error.
@@ -158,4 +197,19 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list])
     }
+}
+
+/// A menu item that runs a closure.
+private final class DockItem: NSMenuItem {
+    private let run: () -> Void
+
+    init(_ title: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func fire() { run() }
 }

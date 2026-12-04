@@ -83,14 +83,26 @@ public struct Machine: Identifiable, Sendable, Equatable {
     /// How it's reached: an ssh target (`can@10.0.0.7`), or with `via` a command.
     public var target = ""
     public var via = false
+    /// Why it isn't connected, in the core's words ("cannot reach …: no answer within 20 s").
+    public var why: String?
     public var connected: Bool { state == "connected" }
+
+    /// One machine as the core reports it (`machine.list`'s entries, `machine.connect`'s answer).
+    public init?(_ m: JSON) {
+        guard let name = m["name"].string else { return nil }
+        self.init(name: name, state: m["state"].string ?? "unreachable", target: m["target"].string ?? "",
+                  via: m["via"].bool ?? false, why: m["why"].string)
+    }
+
+    public init(name: String, state: String, target: String = "", via: Bool = false, why: String? = nil) {
+        self.name = name; self.state = state; self.target = target; self.via = via; self.why = why
+    }
 
     /// The machines that stay, by name (as Herdr orders them); short-lived ones (`--temp`, an
     /// agent's sandbox) are left out, as Herdr leaves them out.
     public static func list(from result: JSON) -> [Machine] {
         (result["machines"].array ?? []).compactMap { m -> Machine? in
-            guard m["temporary"].bool != true, let name = m["name"].string else { return nil }
-            return Machine(name: name, state: m["state"].string ?? "unreachable", target: m["target"].string ?? "", via: m["via"].bool ?? false)
+            m["temporary"].bool == true ? nil : Machine(m)
         }.sorted { $0.name < $1.name }
     }
 }

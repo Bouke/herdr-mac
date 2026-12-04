@@ -213,11 +213,19 @@ public final class HerdrStore {
     /// Machines disconnected here (⏏), newest first: Connect to Machine offers them again.
     public private(set) var recentMachines: [RecentMachine] = RecentMachine.load()
 
-    /// Dials a machine now instead of at its next retry.
+    /// Machines being dialed from here (Connect), to show so until the core answers.
+    public private(set) var dialing: Set<String> = []
+
+    /// Dials a machine now instead of at its next retry; throws with the core's reason when it
+    /// still isn't connected.
     public func connect(_ machine: Machine) async throws {
         guard let client else { throw HcError("not connected") }
-        _ = try await client.call("machine.connect", ["machine": .string(machine.name)])
+        dialing.insert(machine.name)
+        defer { dialing.remove(machine.name) }
+        // The core waits up to 20 s for an answer from there.
+        let answer = Machine(try await client.call("machine.connect", ["machine": .string(machine.name)], timeout: 40))
         await reloadMachines(from: client)
+        if let answer, !answer.connected { throw HcError(answer.why ?? "\(machine.name) is \(answer.state)", kind: answer.state) }
     }
 
     /// ⏏: the core forgets the machine (herdr-core has no disconnect that keeps it); its

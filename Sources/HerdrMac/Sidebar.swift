@@ -97,7 +97,8 @@ struct Sidebar: View {
         Section {} header: {
             MachineHeader(machine: machine, open: open, inTerminal: inTerminal) { newSpaceOn(machine?.name) }
         }
-        if open.wrappedValue {
+        // A machine that isn't connected has nothing to show (its terminals can't be reached).
+        if open.wrappedValue, machine?.connected ?? true {
             ForEach(store.spaces.filter { $0.machine == machine?.name }) { space in spaceSection(space) }
         }
     }
@@ -149,6 +150,8 @@ struct MachineHeader: View {
     let inTerminal: (_ title: String, _ args: [String]) -> Void
     let newSpace: () -> Void
     @State private var hovered = false
+    /// Why Connect didn't, shown as an alert: the person asked for it.
+    @State private var problem: String?
 
     private var name: String { machine?.name ?? "This Mac" }
     /// Shown only while the pointer is on the header, as a space header's +.
@@ -157,27 +160,24 @@ struct MachineHeader: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: machine == nil ? "laptopcomputer" : "desktopcomputer")
-            Text(name)
-            if let why { Text(why).foregroundStyle(.tertiary) }
+            // The name has the room first; the state gives way, and its reason is the tooltip.
+            Text(name).layoutPriority(1)
+            if let state {
+                // On hover, what to do about it (Connect, Log In…) takes the state's place.
+                if hovered, canAct { action } else { Text(state).foregroundStyle(.tertiary).help(machine?.why ?? state) }
+            }
             Spacer(minLength: 4)
             if machine?.connected ?? true {
                 button("plus", help: "New space on \(machine?.name ?? "this Mac")", action: newSpace).opacity(hoverOnly)
             }
             if let machine {
-                // In the accent color: the header's secondary color would make them look like its state text.
-                switch machine.state {
-                case "connected", "connecting": EmptyView()
-                case "needs_login":
-                    Button("Log In…", action: logIn).buttonStyle(.link).font(.caption).foregroundStyle(.tint)
-                default:
-                    Button("Connect", action: connect).buttonStyle(.link).font(.caption).foregroundStyle(.tint)
-                }
                 // Also for a machine that can't be reached or needs a login: one way to be rid of it.
                 button("eject.fill", help: "Disconnect \(machine.name); what runs there keeps running", action: disconnect)
                     .opacity(hoverOnly)
             }
-            // Where the list shows a section's chevron, and as it does: only while the pointer is on it, open or folded.
-            Button(action: fold) {
+            // Where the list shows a section's chevron, and as it does: only while the pointer is on it,
+            // open or folded. None for a machine that isn't connected: there's nothing to fold.
+            if foldable { Button(action: fold) {
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .font(.system(size: 10, weight: .semibold))
@@ -186,7 +186,7 @@ struct MachineHeader: View {
             }
             .buttonStyle(.plain)
             .help(open ? "Hide \(name)'s spaces" : "Show \(name)'s spaces")
-            .opacity(hoverOnly)
+            .opacity(hoverOnly) }
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
@@ -196,6 +196,9 @@ struct MachineHeader: View {
         // A click on the name folds too; the buttons keep their own clicks.
         .onTapGesture(perform: fold)
         .onHover { hovered = $0 }
+        .alert("Couldn't connect to \(name)", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
+            Button("OK") {}
+        } message: { Text(problem ?? "") }
         .contextMenu {
             if machine?.connected ?? true { Button(machine == nil ? "New Space…" : "New Space", action: newSpace) }
             if let machine {
@@ -215,8 +218,11 @@ struct MachineHeader: View {
         .help(help)
     }
 
-    private var why: String? {
-        switch machine?.state {
+    private var dialing: Bool { machine.map { store.dialing.contains($0.name) } ?? false }
+
+    private var state: String? {
+        if dialing { return "Connecting…" }
+        return switch machine?.state {
         case nil, "connected": nil
         case "connecting": "Connecting…"
         case "needs_login": "Needs login"
@@ -224,13 +230,29 @@ struct MachineHeader: View {
         }
     }
 
-    private func fold() { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }
+    private var canAct: Bool { !dialing && machine.map { !["connected", "connecting"].contains($0.state) } ?? false }
+
+    /// In the accent color: the header's secondary color would make it look like state text.
+    private var action: some View {
+        Group {
+            if machine?.state == "needs_login" { Button("Log In…", action: logIn) } else { Button("Connect", action: connect) }
+        }
+        .buttonStyle(.link).foregroundStyle(.tint)
+    }
+
+    private var foldable: Bool { machine?.connected ?? true }
+
+    private func fold() {
+        guard foldable else { return }
+        withAnimation(.easeOut(duration: 0.2)) { open.toggle() }
+    }
 
     private func connect() {
         guard let machine else { return }
         Task {
             do { try await store.connect(machine) }
-            catch { NSLog("herdr-mac: connecting \(machine.name) failed: \(error)") }
+            catch let error as HcError { problem = error.message }
+            catch { problem = "\(error)" }
         }
     }
 

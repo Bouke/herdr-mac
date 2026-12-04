@@ -165,14 +165,15 @@ struct MachineHeader: View {
             }
             if let machine {
                 switch machine.state {
-                case "connected", "connecting":
-                    button("eject.fill", help: "Disconnect \(machine.name); what runs there keeps running", action: disconnect)
-                        .opacity(hoverOnly)
+                case "connected", "connecting": EmptyView()
                 case "needs_login":
                     Button("Log In…", action: logIn).buttonStyle(.link).font(.caption)
                 default:
                     Button("Connect", action: connect).buttonStyle(.link).font(.caption)
                 }
+                // Also for a machine that can't be reached or needs a login: one way to be rid of it.
+                button("eject.fill", help: "Disconnect \(machine.name); what runs there keeps running", action: disconnect)
+                    .opacity(hoverOnly)
             }
             // Where the list shows a section's chevron, and as it does: while the pointer is on it.
             Button(action: fold) {

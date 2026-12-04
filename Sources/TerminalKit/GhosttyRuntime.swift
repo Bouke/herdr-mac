@@ -18,7 +18,6 @@ public final class GhosttyRuntime {
     static let defaults = """
     window-padding-x = 10
     window-padding-y = 8
-    window-padding-balance = true
     confirm-close-surface = false
     quit-after-last-window-closed = false
     shell-integration = none

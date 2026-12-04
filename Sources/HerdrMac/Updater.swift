@@ -71,9 +71,12 @@ final class Updater {
             return
         }
         installing = true
-        let bundleID = Bundle.main.bundleIdentifier
+        let bundleID = Bundle.main.bundleIdentifier, build = currentBuild
         Task.detached {
             do {
+                // What the folder holds now: a release published since the check replaces the
+                // zip, and the check's checksum no longer matches it.
+                let release = UpdateFeed.newest(in: Self.folders(), newerThan: build) ?? release
                 let new = try await Self.unpack(release, bundleID: bundleID)
                 _ = try FileManager.default.replaceItemAt(current, withItemAt: new)
                 await MainActor.run { Self.relaunch(current) }

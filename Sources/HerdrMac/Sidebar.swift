@@ -164,18 +164,19 @@ struct MachineHeader: View {
                 button("plus", help: "New space on \(machine?.name ?? "this Mac")", action: newSpace).opacity(hoverOnly)
             }
             if let machine {
+                // In the accent color: the header's secondary color would make them look like its state text.
                 switch machine.state {
                 case "connected", "connecting": EmptyView()
                 case "needs_login":
-                    Button("Log In…", action: logIn).buttonStyle(.link).font(.caption)
+                    Button("Log In…", action: logIn).buttonStyle(.link).font(.caption).foregroundStyle(.tint)
                 default:
-                    Button("Connect", action: connect).buttonStyle(.link).font(.caption)
+                    Button("Connect", action: connect).buttonStyle(.link).font(.caption).foregroundStyle(.tint)
                 }
                 // Also for a machine that can't be reached or needs a login: one way to be rid of it.
                 button("eject.fill", help: "Disconnect \(machine.name); what runs there keeps running", action: disconnect)
                     .opacity(hoverOnly)
             }
-            // Where the list shows a section's chevron, and as it does: while the pointer is on it.
+            // Where the list shows a section's chevron, and as it does: only while the pointer is on it, open or folded.
             Button(action: fold) {
                 Image(systemName: "chevron.right")
                     .rotationEffect(.degrees(open ? 90 : 0))
@@ -185,7 +186,7 @@ struct MachineHeader: View {
             }
             .buttonStyle(.plain)
             .help(open ? "Hide \(name)'s spaces" : "Show \(name)'s spaces")
-            .opacity(hovered || !open ? 1 : 0)
+            .opacity(hoverOnly)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)

@@ -196,10 +196,10 @@ struct MachineHeader: View {
             }
             // Where the list shows a section's chevron, and as it does: only while the pointer is on it,
             // open or folded. None for a machine that isn't connected: there's nothing to fold.
+            // The system's own: these symbols at 13 pt regular (the same pixels), not one turned.
             if foldable { Button(action: fold) {
-                Image(systemName: "chevron.right")
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                    .font(.system(size: 10, weight: .semibold))
+                Image(systemName: open ? "chevron.down" : "chevron.forward")
+                    .font(.system(size: 13))
                     .frame(width: 16, height: 18)
                     .contentShape(Rectangle())
             }
@@ -210,7 +210,8 @@ struct MachineHeader: View {
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.top, 8)
-        .padding(.trailing, 4)
+        // The chevron where a space header's is: its 16 pt ending 8 pt before the header's edge.
+        .padding(.trailing, 8)
         .contentShape(Rectangle())
         // A click on the name folds too; the buttons keep their own clicks.
         .onTapGesture(perform: fold)

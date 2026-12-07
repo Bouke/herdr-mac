@@ -14,6 +14,7 @@ struct WindowActions: Equatable {
     let newTerminal: @MainActor () -> Void
     let newTabWith: @MainActor (KnownAgent?) -> Void
     let newSpace: @MainActor () -> Void
+    let newSpaceInFolder: @MainActor () -> Void
     let closeTab: @MainActor () -> Void
     let openRecent: @MainActor (RecentSpace) -> Void
     let rename: @MainActor (String) -> Void
@@ -25,7 +26,8 @@ extension FocusedValues {
     @Entry var windowActions: WindowActions?
 }
 
-/// File menu: New Tab ⌘T, New Space… ⌘N and Close Tab ⌘W, as in Herdr's keys.json, and
+/// File menu: New Tab ⌘T, New Space ⌘N (a shell in the home folder, as Herdr's) and Close
+/// Tab ⌘W, as in Herdr's keys.json; New Space in Folder… ⇧⌘N for one in a folder picked; and
 /// Open Recent with the spaces that closed (Herdr's `recent`).
 /// (⌘W reaches WindowKeys first, which closes the tab the same way; the item shows the key.)
 struct FileCommands: Commands {
@@ -48,8 +50,11 @@ struct FileCommands: Commands {
                 }
             }
                 .disabled(actions == nil)
-            Button("New Space…") { actions?.newSpace() }
+            Button("New Space") { actions?.newSpace() }
                 .menuKey("space.new", in: keys)
+                .disabled(actions == nil)
+            Button("New Space in Folder…") { actions?.newSpaceInFolder() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(actions == nil)
             Menu("Open Recent") {
                 // Not one whose folder is gone: it can't open there again.

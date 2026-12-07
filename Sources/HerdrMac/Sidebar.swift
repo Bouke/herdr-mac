@@ -24,8 +24,10 @@ struct Sidebar: View {
     let closeSpace: (Space) -> Void
     /// Runs `hc` with these arguments in a new tab (a login that asks for a password).
     let inTerminal: (_ title: String, _ args: [String]) -> Void
-    /// A new space on a machine (its name; nil: this Mac, in a folder to pick).
+    /// A new space on a machine (its name; nil: this Mac), a shell in its home folder.
     let newSpaceOn: (String?) -> Void
+    /// A new space on this Mac, in a folder to pick.
+    let newSpaceInFolder: () -> Void
 
     var body: some View {
         let _ = Hitches.rebuilt("Sidebar")
@@ -101,7 +103,8 @@ struct Sidebar: View {
     @ViewBuilder private func machineSection(_ machine: Machine?) -> some View {
         let open = expanded(machine)
         Section {} header: {
-            MachineHeader(machine: machine, open: open, inTerminal: inTerminal) { newSpaceOn(machine?.name) }
+            MachineHeader(machine: machine, open: open, inTerminal: inTerminal, newSpace: { newSpaceOn(machine?.name) },
+                          newSpaceInFolder: machine == nil ? newSpaceInFolder : nil)
         }
         // A machine that isn't connected has nothing to show (its terminals can't be reached).
         if open.wrappedValue, machine?.connected ?? true {
@@ -163,6 +166,8 @@ struct MachineHeader: View {
     @Binding var open: Bool
     let inTerminal: (_ title: String, _ args: [String]) -> Void
     let newSpace: () -> Void
+    /// This Mac's only: the folder picker.
+    let newSpaceInFolder: (() -> Void)?
     @State private var hovered = false
     /// Why Connect didn't, shown as an alert: the person asked for it.
     @State private var problem: String?
@@ -214,7 +219,8 @@ struct MachineHeader: View {
             Button("OK") {}
         } message: { Text(problem ?? "") }
         .contextMenu {
-            if machine?.connected ?? true { Button(machine == nil ? "New Space…" : "New Space", action: newSpace) }
+            if machine?.connected ?? true { Button("New Space", action: newSpace) }
+            if let newSpaceInFolder { Button("New Space in Folder…", action: newSpaceInFolder) }
             if let machine {
                 Divider()
                 if machine.state == "needs_login" { Button("Log In…", action: logIn) }

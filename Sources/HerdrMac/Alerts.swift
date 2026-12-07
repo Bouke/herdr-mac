@@ -31,7 +31,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Alerts()
     /// Posted when a notification is clicked; `object` is the terminal's address.
     static let showTerminal = Notification.Name("HerdrMac.showTerminal")
-    /// The Dock menu's New Space…; `object` is the window to ask it in.
+    /// The Dock menu's New Space; `object` is the window to start it in.
     static let newSpace = Notification.Name("HerdrMac.newSpace")
 
     /// Each terminal's last status word (OSC 7501: working, blocked, error, done, idle).
@@ -101,11 +101,11 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// The Dock icon's menu, as Messages': New Space…, then what the badge counts, each one
+    /// The Dock icon's menu, as Messages': New Space, then what the badge counts, each one
     /// shown when picked.
     func dockMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(DockItem("New Space…") {
+        menu.addItem(DockItem("New Space") {
             NSApp.activate()
             guard let window = NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeMain }) else { return }
             window.makeKeyAndOrderFront(nil)

@@ -138,18 +138,19 @@ struct ContentView: View {
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTabAgent: shownAgent, machine: selectedSpace?.machine,
                                                            newTab: newTabLikeShown, newTerminal: newTerminal,
                                                            newTabWith: { newShell(in: selectedSpace, agent: $0) },
-                                                           newSpace: { pickingFolder = true }, closeTab: { requestCloseTab() },
+                                                           newSpace: { newShell(in: nil) }, newSpaceInFolder: { pickingFolder = true },
+                                                           closeTab: { requestCloseTab() },
                                                            openRecent: openRecent, rename: startRename,
                                                            connectMachine: { connectingMachine = true }))
         .sheet(isPresented: $connectingMachine) { ConnectMachineSheet(inTerminal: runHc) }
-        // New Space…: the native folder picker, starting next to the folder you're in.
+        // New Space in Folder…: the native folder picker, starting next to the folder you're in.
         .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { newSpace(url.path) }
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
         .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store; _ = InstalledAgents.shared; selectFirstIfNeeded() }
         .background(WindowKeys(selection: selection, navigate: navigate, closeTab: { requestCloseTab() },
-                               newTab: newTabLikeShown, newTerminal: newTerminal, newSpace: { pickingFolder = true },
+                               newTab: newTabLikeShown, newTerminal: newTerminal, newSpace: { newShell(in: nil) },
                                rename: startRename))
         .alert(closing?.space.map { "Close “\($0.name)”?" } ?? "Close this tab?",
                isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
@@ -381,10 +382,7 @@ struct ContentView: View {
         Sidebar(spaces: spaces, window: window, showsLoose: showsLoose,
                 selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
                 newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) },
-                inTerminal: runHc, newSpaceOn: { machine in
-                    // This Mac's: in a folder picked, as New Space… (⌘N); another's: in its home.
-                    if let machine { newShell(in: nil, on: machine) } else { pickingFolder = true }
-                })
+                inTerminal: runHc, newSpaceOn: { newShell(in: nil, on: $0) }, newSpaceInFolder: { pickingFolder = true })
     }
 
     /// The agent in the shown tab, if one runs there.

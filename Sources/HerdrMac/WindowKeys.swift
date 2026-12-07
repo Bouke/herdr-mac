@@ -51,7 +51,7 @@ struct WindowKeys: NSViewRepresentable {
             stop()
             guard window != nil else { return }
             publish()
-            // The Dock menu's New Space…, asked of the window in front.
+            // The Dock menu's New Space, in the window in front.
             dockNewSpace = NotificationCenter.default.addObserver(forName: Alerts.newSpace, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.newSpace?() }
             }

@@ -3,6 +3,8 @@ import SwiftUI
 import TerminalKit
 
 struct ContentView: View {
+    /// This window's id (`Windows`).
+    let window: String
     @Environment(HerdrStore.self) private var store
     @Environment(Look.self) private var look
     @Environment(ModHost.self) private var mods
@@ -24,6 +26,24 @@ struct ContentView: View {
     @State private var confirmingUpdate = false
     @State private var showingUpdateMessage = false
     private let updater = Updater.shared
+    private var windows = Windows.shared
+
+    init(window: String) { self.window = window }
+
+    /// The spaces this window shows (`Windows.home`).
+    private var spaces: [Space] { store.spaces.filter { windows.home(of: $0) == window } }
+    /// Whether it shows what has no window: terminals no tab holds.
+    private var showsLoose: Bool { windows.fallback == window }
+    /// Its window id for a new space (nil: the main window, as Herdr writes it).
+    private var newSpaceWindow: String? { window == Windows.main ? nil : window }
+
+    private func isMine(_ address: String) -> Bool { windows.home(ofTerminal: address, in: store.spaces) == window }
+
+    /// Herdr's order of tabs to go through, for this window's spaces.
+    private var navGroups: [NavGroup] {
+        let ids = Set(spaces.map(\.id))
+        return store.navGroups.filter { ids.contains($0.id) || ($0.id == "loose" && showsLoose) }
+    }
 
     struct CloseRequest {
         /// A whole space (its name), else a tab.
@@ -74,6 +94,11 @@ struct ContentView: View {
             Button("OK") { error = nil }
         } message: { Text($0) }
         .onChange(of: store.spaces) { selectFirstIfNeeded() }
+        .onChange(of: windows.open) { selectFirstIfNeeded() }
+        // Its last space moved to another window or closed: as Safari's window with its last tab.
+        .onChange(of: spaces.isEmpty) { was, now in
+            if !was, now, window != Windows.main { windows.nsWindow(window)?.close() }
+        }
         .onChange(of: store.documentLoaded) { selectFirstIfNeeded() }
         // The shown terminal ended (ctrl+D, exit, killed): on, as ⌘W does.
         .onChange(of: store.liveAddresses) { selectFirstIfNeeded() }
@@ -88,19 +113,26 @@ struct ContentView: View {
         .onChange(of: selection, initial: true) { _, address in
             // Another row picked while renaming: the name typed so far is kept (RenameField).
             if renaming != nil { renaming = nil }
-            if let address { UserDefaults.standard.set(address, forKey: Self.shownKey) }
+            if let address { UserDefaults.standard.set(address, forKey: shownKey) }
             markSelectedSeen()
-            if let address { memory.note(address, in: store.navGroups) }
+            if let address { memory.note(address, in: navGroups) }
         }
         // A clicked notification shows its terminal.
         // A session link shows its terminal, in this window rather than a new one.
         .onOpenURL { url in
             guard let address = SessionLink.terminal(in: url, scheme: Links.scheme) else { return }
-            if store.terminals[address]?.isLive == true { selection = address } else { Links.wanted = address }
+            if store.terminals[address]?.isLive == true { show(address) } else { Links.wanted = address }
         }
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onReceive(NotificationCenter.default.publisher(for: Alerts.showTerminal)) { note in
-            if let address = note.object as? String, store.terminals[address]?.isLive == true { selection = address }
+            // In the window it belongs to only.
+            if let address = note.object as? String, store.terminals[address]?.isLive == true, isMine(address) {
+                selection = address
+                windows.nsWindow(window)?.makeKeyAndOrderFront(nil)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Windows.select)) { note in
+            if let wanted = note.object as? Windows.Selection, wanted.window == window { show(wanted.address) }
         }
         .focusedSceneValue(\.navigate, Navigate(window: windowID, run: navigate))
         .focusedSceneValue(\.windowActions, WindowActions(window: windowID, newTabAgent: shownAgent, machine: selectedSpace?.machine,
@@ -115,7 +147,7 @@ struct ContentView: View {
             if case .success(let url) = result { newSpace(url.path) }
         }
         .fileDialogDefaultDirectory(selectedTerminal?.cwd.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
-        .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store; _ = InstalledAgents.shared }
+        .onAppear { DebugHarness.navigate = navigate; DebugHarness.store = store; _ = InstalledAgents.shared; selectFirstIfNeeded() }
         .background(WindowKeys(selection: selection, navigate: navigate, closeTab: { requestCloseTab() },
                                newTab: newTabLikeShown, newTerminal: newTerminal, newSpace: { pickingFolder = true },
                                rename: startRename))
@@ -154,9 +186,9 @@ struct ContentView: View {
         // the sidebar, else the previous.
         let inTab = Set(terminals)
         // Another tab than the one shown: the shown one stays.
-        let after = selection.map(inTab.contains) == false ? nil : memory.previous(excluding: inTab) { store.terminals[$0]?.isLive == true }
+        let after = selection.map(inTab.contains) == false ? nil : memory.previous(excluding: inTab) { store.terminals[$0]?.isLive == true && isMine($0) }
             ?? [Navigation.tabNext, .tabPrev].lazy.compactMap {
-                Navigator.target($0, from: target, groups: store.navGroups, agents: [], memory: memory, folded: folded)
+                Navigator.target($0, from: target, groups: navGroups, agents: [], memory: memory, folded: folded)
             }.first { !inTab.contains($0) }
         let request = CloseRequest(tabID: tab?.id, terminals: terminals, busy: names, after: after)
         if busy.isEmpty { close(request) } else { closing = request }
@@ -180,18 +212,19 @@ struct ContentView: View {
         let names = Array(Set(busy.map { $0.agentApp ?? $0.program ?? $0.address })).sorted().joined(separator: ", ")
         let inSpace = Set(terminals)
         let after = selection.map(inSpace.contains) == true
-            ? memory.previous(excluding: inSpace) { store.terminals[$0]?.isLive == true }
-                ?? store.liveTerminals.first { !inSpace.contains($0.address) }?.address
+            ? memory.previous(excluding: inSpace) { store.terminals[$0]?.isLive == true && isMine($0) }
+                ?? spaces.flatMap { $0.tabs.flatMap(\.terminals) }.first { !inSpace.contains($0) && store.terminals[$0]?.isLive == true }
             : nil
         closing = CloseRequest(space: (space.id, store.displayName(space), space.tabs.count), tabID: nil,
                                terminals: terminals, busy: names, after: after)
     }
 
-    /// Runs a switching command (tab/space/agent next, previous, N) from the Go menu.
+    /// Runs a switching command (tab/space/agent next, previous, N) from the Go menu. An
+    /// agent in another window shows there.
     private func navigate(_ nav: Navigation) {
-        if let target = Navigator.target(nav, from: selection, groups: store.navGroups,
+        if let target = Navigator.target(nav, from: selection, groups: navGroups,
                                          agents: store.agentAddresses, memory: memory, folded: folded) {
-            selection = target
+            show(target)
         }
     }
 
@@ -254,16 +287,24 @@ struct ContentView: View {
     private var selectedTerminal: TerminalModel? { selection.flatMap(store.model) }
 
     private var selectedSpace: Space? {
-        guard let selection else { return store.spaces.first }
-        return store.spaces.first { $0.tabs.contains { $0.terminals.contains(selection) } } ?? store.spaces.first
+        let spaces = spaces
+        guard let selection else { return spaces.first }
+        return spaces.first { $0.tabs.contains { $0.terminals.contains(selection) } } ?? spaces.first
     }
 
     /// The terminal shown last, to show again after a restart. A test copy (with the
     /// harness's HERDR_MAC_ONLY_TYPE_IN) keeps its own, so it never moves the person's.
     static let shownKey = ProcessInfo.processInfo.environment["HERDR_MAC_ONLY_TYPE_IN"] == nil
         ? "HerdrMac Shown Terminal" : "HerdrMac Shown Terminal (test)"
+    /// This window's: each shows its own again.
+    private var shownKey: String { window == Windows.main ? Self.shownKey : "\(Self.shownKey) \(window)" }
 
     private func selectFirstIfNeeded() {
+        // Following a dragged tab: it shows that tab's terminal.
+        if let ghost = windows.ghost, ghost.window == window {
+            if selection != ghost.terminal { selection = ghost.terminal }
+            return
+        }
         // A link asked for it before it was here (launching, or just started by another app).
         if let wanted = Links.wanted, store.terminals[wanted]?.isLive == true {
             Links.wanted = nil
@@ -282,35 +323,37 @@ struct ContentView: View {
         #endif
         // Keep a live selection, and one just started here (its created event may not have
         // arrived when Herdr's document changes): ⌘T used to jump back to the first terminal.
-        if let selection, store.terminals[selection]?.isLive == true || store.isPending(selection) { return }
-        // Gone (it ended, or it was closed elsewhere): back to the terminal shown before it,
-        // as ⌘W does; else the first one.
+        // Moved to another window: no longer this one's to show.
+        if let selection, store.terminals[selection]?.isLive == true || store.isPending(selection), isMine(selection) { return }
+        // Gone (it ended, closed elsewhere, or moved to another window): back to the terminal
+        // shown before it, as ⌘W does; else the first one.
         let gone = selection
         // Starting up: terminals come before Herdr's document; pick once it's read, or the
         // list reorders under the selection and keeps its place, not its row.
         if gone == nil && !store.documentLoaded { return }
         if let gone { detached.remove(gone) }
         // Launching: the terminal shown when the app quit, as Herdr keeps it in view.json.
-        if gone == nil, let last = UserDefaults.standard.string(forKey: Self.shownKey), store.terminals[last]?.isLive == true {
+        if gone == nil, let last = UserDefaults.standard.string(forKey: shownKey), store.terminals[last]?.isLive == true, isMine(last) {
             selection = last
             return
         }
-        selection = memory.previous(excluding: Set([gone].compactMap { $0 })) { store.terminals[$0]?.isLive == true }
-            ?? store.spaces.first?.tabs.first?.terminals.first { store.terminals[$0]?.isLive == true }
-            ?? store.liveTerminals.first?.address
+        let live = { (address: String) in store.terminals[address]?.isLive == true }
+        selection = memory.previous(excluding: Set([gone].compactMap { $0 })) { live($0) && isMine($0) }
+            ?? spaces.lazy.flatMap { $0.tabs.flatMap(\.terminals) }.first(where: live)
+            ?? (showsLoose ? store.looseAddresses.first : nil)
     }
 
     /// As Herdr: every tab's terminals stay attached (only the shown one draws), so switching
     /// is instant and a program's images survive; plus the shown one, wherever it is.
     private func kept(_ shown: String) -> [String] {
         let live = Set(store.liveAddresses)
-        let inTabs = store.spaces.flatMap { $0.tabs.flatMap(\.terminals) }.filter { live.contains($0) && !detached.contains($0) }
+        let inTabs = spaces.flatMap { $0.tabs.flatMap(\.terminals) }.filter { live.contains($0) && !detached.contains($0) }
         return Set(inTabs + [shown]).sorted() // stable order: views keep their place in the stack
     }
 
     private func newSpace(_ folder: String) {
         Task {
-            do { _ = try await store.newSpace(folder: folder) { show($0) } }
+            do { _ = try await store.newSpace(folder: folder, window: newSpaceWindow) { show($0) } }
             catch { self.error = "Couldn't start the space: \(error)" }
         }
     }
@@ -329,13 +372,14 @@ struct ContentView: View {
 
     private func openRecent(_ space: RecentSpace) {
         Task {
-            do { _ = try await store.reopen(space) { show($0) } }
+            do { _ = try await store.reopen(space, window: newSpaceWindow) { show($0) } }
             catch { self.error = "Couldn't open the space: \(error)" }
         }
     }
 
     private var sidebar: Sidebar {
-        Sidebar(selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
+        Sidebar(spaces: spaces, window: window, showsLoose: showsLoose,
+                selection: $selection, renaming: $renaming, closeTab: { address in requestCloseTab(address) },
                 newTab: { space, agent in newShell(in: space, agent: agent) }, closeSpace: { space in requestCloseSpace(space) },
                 inTerminal: runHc, newSpaceOn: { machine in
                     // This Mac's: in a folder picked, as New Space… (⌘N); another's: in its home.
@@ -363,12 +407,16 @@ struct ContentView: View {
         newShell(in: selectedSpace, folder: selectedTerminal?.cwd)
     }
 
-    /// Shows a terminal just started, into the way back at once: ⌘T pressed quickly can
-    /// select two before the window redraws, and onChange(of: selection) sees the last only
-    /// (closing them one by one then skipped one).
+    /// Shows a terminal, into the way back at once: ⌘T pressed quickly can select two before
+    /// the window redraws, and onChange(of: selection) sees the last only (closing them one
+    /// by one then skipped one). One of another window's shows there.
     private func show(_ address: String) {
+        // Just started (pending) in this window's space, or a new space made here.
+        guard isMine(address) || !store.spaces.contains(where: { $0.tabs.contains { $0.terminals.contains(address) } }) else {
+            return windows.reveal(address, store: store)
+        }
         selection = address
-        memory.note(address, in: store.navGroups)
+        memory.note(address, in: navGroups)
     }
 
     /// `hc` with these arguments in a new tab of this Mac, in the person's shell, for what asks
@@ -376,10 +424,10 @@ struct ContentView: View {
     /// fails, the shell stays to show why.
     private func runHc(_ title: String, _ args: [String]) {
         guard let hc = store.hcPath else { return }
-        let space = selectedSpace.flatMap { $0.machine == nil ? $0 : nil } ?? store.spaces.first { $0.machine == nil }
+        let space = selectedSpace.flatMap { $0.machine == nil ? $0 : nil } ?? spaces.first { $0.machine == nil }
         Task {
             do {
-                _ = try await store.newShell(in: space, name: title, argv: KnownAgents.argv(running: [hc] + args)) { show($0) }
+                _ = try await store.newShell(in: space, name: title, argv: KnownAgents.argv(running: [hc] + args), window: newSpaceWindow) { show($0) }
             } catch { self.error = "\(error)" }
         }
     }
@@ -393,7 +441,8 @@ struct ContentView: View {
             do {
                 _ = try await store.newShell(in: space, on: machine, folder: folder, name: agent?.name ?? "",
                                              argv: elsewhere ? nil : agent.map { KnownAgents.argv($0) },
-                                             line: elsewhere ? agent.map { KnownAgents.line(running: $0.run) } : nil) {
+                                             line: elsewhere ? agent.map { KnownAgents.line(running: $0.run) } : nil,
+                                             window: newSpaceWindow) {
                     show($0)
                 }
             }

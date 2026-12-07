@@ -152,7 +152,22 @@ A Swift port of herdr-app's `src/hc.rs` (Apache-2.0):
   herdr-app), as Herdr keeps them in `recent`; one opens again as a new space in its folder,
   with its name and a fresh shell. herdr-mac's own list (Herdr's is per screen, in its
   `view.json`).
-- The window comes back where it was (its own saved frame: AppKit's restore picks a screen
+- Windows (`Windows`): each shows its own spaces. A window other than the main one has an
+  id, written on the spaces it shows as `"window"` in Herdr's document (herdr-app keeps
+  fields it doesn't know on a space and a tab, and ignores this one). The main window shows
+  the spaces without one, and those whose window isn't open on this Mac (closed, or made on
+  another Mac). Move to New Window on a tab moves it into a new space there (its whole
+  space when it's that space's only tab); on a space header, the space. A tab dragged out of
+  the sidebar and let go where no window is goes to a new window there (`TabDragWatch`:
+  where nothing took the drop); let go over another window, into the space that window
+  shows (its sidebar: where it's dropped). A tab a window showed is shown where it went,
+  that window brought forward. ⌥⌘N opens a window with a new space and a shell, as Terminal.app's. Closing a
+  window moves its spaces to the main one; it closes by itself when its last space leaves,
+  as Safari's with its last tab. Which windows are open is this Mac's own, kept for the
+  next launch (quitting closes them through SwiftUI; `applicationShouldTerminate` tells
+  them apart from a close). Until a placement is written, the store shows the space where
+  it's going: another client adopting a new terminal from its labels writes it in no window.
+- Each window comes back where it was (its own saved frame: AppKit's restore picks a screen
   by size, the wrong one when two screens are the same size).
 - Light/dark follows the system unless herdr-app's `appearance` says otherwise.
 - Notifications (`Alerts`): an agent that needs the person, or finishes while they don't look

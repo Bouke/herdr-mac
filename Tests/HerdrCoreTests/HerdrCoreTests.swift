@@ -481,3 +481,29 @@ import Testing
     #expect(SessionLink.terminal(in: URL(string: "herdr-mac-debug://terminal/t7")!, scheme: "herdr-mac") == nil)
     #expect(SessionLink.terminal(in: URL(string: "herdr-mac://terminal/")!, scheme: "herdr-mac") == nil)
 }
+
+@Test func aSpaceKeepsItsWindowInTheDocument() throws {
+    let doc = try JSON.parse(Data("""
+    {"spaces": [
+      {"id": "sp1", "name": "", "folder": "/a", "color": "teal", "tabs": [
+        {"id": "tb1", "name": "", "root": {"id": "tb1", "type": "row", "children": [{"id": "p1", "type": "block", "content": {"terminal": "t1"}}]}},
+        {"id": "tb2", "name": "", "root": {"id": "tb2", "type": "row", "children": []}}]},
+      {"id": "sp2", "name": "", "folder": "/b", "window": "w1", "tabs": []}]}
+    """.utf8))
+    #expect(HerdrDocument.spaces(from: doc).map(\.window) == [nil, "w1"])
+
+    let placed = try #require(HerdrDocument.placing(spaces: ["sp1"], in: "w2", in: doc))
+    #expect(HerdrDocument.spaces(from: placed).map(\.window) == ["w2", "w1"])
+    #expect(placed["spaces"].array?[0]["color"] == "teal", "what herdr-app keeps stays")
+    #expect(HerdrDocument.placing(spaces: ["sp1"], in: "w2", in: placed) == nil, "already there")
+    let back = try #require(HerdrDocument.placing(spaces: ["sp2"], in: nil, in: doc))
+    #expect(back["spaces"].array?[1]["window"] == .null && HerdrDocument.spaces(from: back).map(\.window) == [nil, nil])
+    if case .object(let fields) = back["spaces"].array?[1] { #expect(fields["window"] == nil, "no field, as Herdr writes a space") }
+
+    let torn = try #require(HerdrDocument.moving(tab: "tb2", toNewSpace: "sp3", folder: "/c", window: "w3", in: doc))
+    #expect(HerdrDocument.spaces(from: torn).map(\.window) == [nil, "w1", "w3"])
+    let started = try #require(HerdrDocument.adding(terminal: "t9", tab: "tb9", space: "sp9", folder: "/d", window: "w4", in: doc))
+    #expect(HerdrDocument.spaces(from: started).last?.window == "w4")
+    let pending = HerdrDocument.merge([], pending: [PendingTab(space: "sp9", folder: nil, tab: SpaceTab(id: "tb9", name: "", index: 0, terminals: ["t9"]), window: "w4")])
+    #expect(pending.first?.window == "w4", "shown in its window before Herdr writes it")
+}

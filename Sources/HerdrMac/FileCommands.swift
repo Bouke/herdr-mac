@@ -30,7 +30,6 @@ extension FocusedValues {
 /// (⌘W reaches WindowKeys first, which closes the tab the same way; the item shows the key.)
 struct FileCommands: Commands {
     @FocusedValue(\.windowActions) private var actions
-    @Environment(\.openWindow) private var openWindow
     let store: HerdrStore
     let look: Look
 
@@ -67,8 +66,12 @@ struct FileCommands: Commands {
                 .menuKey("tab.close", in: keys)
                 .disabled(actions == nil)
             Divider()
-            // As Safari's New Window (⌘N there) moves aside for its tabs: ⌥⌘N.
-            Button("New Window") { openWindow(id: "main") }
+            // As Safari's New Window (⌘N there) moves aside for its tabs: ⌥⌘N. A window of its
+            // own, as Terminal.app's: a new space there, with a shell in the home folder.
+            Button("New Window") {
+                let window = Windows.shared.newWindow()
+                Task { _ = try? await store.newSpace(folder: FileManager.default.homeDirectoryForCurrentUser.path, window: window) }
+            }
                 .keyboardShortcut("n", modifiers: [.command, .option])
         }
         // In place of the system's Close (⌘W, which closes a tab here): Safari's Close Window.

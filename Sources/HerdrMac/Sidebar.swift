@@ -10,6 +10,11 @@ struct Sidebar: View {
     @State private var dragWatch = TabDragWatch.shared
     /// Spaces folded away, as Mail's groups (by id, kept between launches).
     private var prefs = Prefs.shared
+    /// This window's spaces, and its id (`Windows`).
+    let spaces: [Space]
+    let window: String
+    /// Whether this window shows the terminals no tab holds.
+    let showsLoose: Bool
     @Binding var selection: String?
     /// What's being renamed in place, if anything.
     @Binding var renaming: Renaming?
@@ -48,7 +53,7 @@ struct Sidebar: View {
             // other machines, this Mac's get a header of their own too ("This Mac"): somewhere
             // to start a space here when none is left.
             if store.machines.isEmpty {
-                ForEach(store.spaces.filter { $0.machine == nil }) { space in spaceSection(space) }
+                ForEach(spaces.filter { $0.machine == nil }) { space in spaceSection(space) }
             } else {
                 machineSection(nil)
                 ForEach(store.machines) { machine in machineSection(machine) }
@@ -60,11 +65,12 @@ struct Sidebar: View {
                         NewSpaceDrop().selectionDisabled()
                     }
                     .dropDestination(for: TabDrag.self) { items, _ in
+                        TabDragWatch.shared.dropped = true
                         if let id = items.first?.id { moveToNewSpace(id) }
                     }
                 }
             }
-            let loose = store.looseAddresses.compactMap(store.model)
+            let loose = showsLoose ? store.looseAddresses.compactMap(store.model) : []
             if !loose.isEmpty {
                 Section("Other terminals") {
                     ForEach(loose, id: \.address) { t in
@@ -83,7 +89,7 @@ struct Sidebar: View {
         .background(ListRefusesFocus())
         .font(look.uiFont)
         .overlay {
-            if case .connected = store.connection, store.spaces.isEmpty, store.liveAddresses.isEmpty {
+            if case .connected = store.connection, spaces.isEmpty, !showsLoose || store.looseAddresses.isEmpty {
                 ContentUnavailableView("No terminals", systemImage: "terminal")
             }
         }
@@ -99,7 +105,7 @@ struct Sidebar: View {
         }
         // A machine that isn't connected has nothing to show (its terminals can't be reached).
         if open.wrappedValue, machine?.connected ?? true {
-            ForEach(store.spaces.filter { $0.machine == machine?.name }) { space in spaceSection(space) }
+            ForEach(spaces.filter { $0.machine == machine?.name }) { space in spaceSection(space) }
         }
     }
 
@@ -113,7 +119,7 @@ struct Sidebar: View {
                     .tag(row.address)
                     .id(row.address)
                     // A row drags its whole tab (a split tab's rows move together).
-                    .draggable(TabDrag(id: row.tab.id))
+                    .draggable(TabDragWatch.shared.carrying(TabDrag(id: row.tab.id)))
                     // About this row: its session and its tab.
                     .contextMenu {
                         Button("Rename…") { renaming = .pane(row.address) }
@@ -130,6 +136,8 @@ struct Sidebar: View {
                             Divider()
                             Button("New Space") { moveToNewSpace(row.tab.id) }
                         }
+                        // As Safari's Move Tab to New Window.
+                        Button("Move to New Window") { Windows.shared.moveToNewWindow(tab: row.tab.id, store: store) }
                         Divider()
                         Button("Close Tab") { closeTab(row.address) }
                     }
@@ -137,6 +145,7 @@ struct Sidebar: View {
             // Dropped between rows, here or in another space: the tab moves there,
             // with the list's own insertion line showing where.
             .dropDestination(for: TabDrag.self) { items, index in
+                TabDragWatch.shared.dropped = true
                 if let id = items.first?.id { move(id, to: space, atRow: index, rows: rows) }
             }
         } header: {
@@ -324,26 +333,19 @@ extension Sidebar {
 
     /// To the end of another space (the row menu's Move To).
     func moveTab(_ id: String, to space: Space) {
-        Task {
-            do { try await store.moveTab(id, to: space.id, at: nil) }
-            catch { NSLog("herdr-mac: moving tab \(id) failed: \(error)") }
-        }
+        Windows.shared.moving(tab: id, store: store) { try await store.moveTab(id, to: space.id, at: nil) }
     }
 
+    /// In this window.
     func moveToNewSpace(_ id: String) {
         TabDragWatch.shared.dragging = false
-        Task {
-            do { try await store.moveTabToNewSpace(id) }
-            catch { NSLog("herdr-mac: new space failed: \(error)") }
-        }
+        let window = window == Windows.main ? nil : window
+        Windows.shared.moving(tab: id, store: store) { try await store.moveTabToNewSpace(id, window: window) }
     }
 
     func move(_ id: String, to space: Space, atRow index: Int, rows: [Row]) {
         let at = HerdrDocument.tabIndex(dropping: id, atRow: index, rows: rows.map(\.tab.id))
-        Task {
-            do { try await store.moveTab(id, to: space.id, at: at) }
-            catch { NSLog("herdr-mac: moving tab \(id) failed: \(error)") }
-        }
+        Windows.shared.moving(tab: id, store: store) { try await store.moveTab(id, to: space.id, at: at) }
     }
 }
 
@@ -403,6 +405,7 @@ struct SpaceHeader: View, Equatable {
             Button("New Tab") { newTab(space, nil) }
             Menu("New Tab With") { NewTabItems(machine: space.machine) { newTab(space, $0) } }
             Button("Rename Space…") { renaming = .space(space.id) }
+            Button("Move to New Window") { Windows.shared.moveToNewWindow(space: space.id, store: store) }
             Divider()
             Button("Close Space…") { closeSpace(space) }
         }
@@ -555,10 +558,18 @@ struct NewSpaceDrop: View {
 /// Whether a row of the sidebar is being dragged: from a press in its table until no mouse
 /// button is down any more (a drag session doesn't hand out its release). Only once a drag
 /// really began, which writes the drag pasteboard: a click that slips a pixel isn't one.
+/// Out of every window, a window follows the dragged tab (`Windows.ghost`), as Safari's tab
+/// torn off: let go, the tab goes there. Over another window, that one takes it.
 @MainActor @Observable
 final class TabDragWatch {
     static let shared = TabDragWatch()
     var dragging = false
+    /// The tab being dragged (`.draggable` asks for it when the drag begins).
+    @ObservationIgnored private var carried: String?
+    /// A sidebar or a window took the dragged tab.
+    @ObservationIgnored var dropped = false
+    /// The window the drag started in.
+    @ObservationIgnored private weak var source: NSWindow?
     /// Every window's sidebar list (a press in any of them may start a drag).
     @ObservationIgnored private let tables = NSHashTable<NSTableView>.weakObjects()
     @ObservationIgnored private var monitor: Any?
@@ -573,20 +584,103 @@ final class TabDragWatch {
 
     func watch(_ table: NSTableView) { tables.add(table) }
 
+    /// What a row drags, noted as its drag begins.
+    func carrying(_ tab: TabDrag) -> TabDrag {
+        carried = tab.id
+        dropped = false
+        return tab
+    }
+
     private func pressed(_ event: NSEvent) {
         guard tables.allObjects.contains(where: { table in
             table.window === event.window && table.bounds.contains(table.convert(event.locationInWindow, from: nil))
         }) else { return }
+        // Asked for anew by the drag this press may start: never an earlier row's.
+        carried = nil
+        dropped = false
+        source = event.window
         let drags = NSPasteboard(name: .drag), count = drags.changeCount
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+        // Each frame while pressed: the ghost keeps up with the pointer.
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { return timer.invalidate() }
                 if NSEvent.pressedMouseButtons & 1 == 0 {
                     timer.invalidate()
+                    if self.dragging { self.ended(at: NSEvent.mouseLocation) }
                     self.dragging = false
-                } else if !self.dragging, drags.changeCount != count {
+                } else if self.dragging {
+                    self.follow()
+                } else if drags.changeCount != count {
                     self.dragging = true
+                }
+            }
+        }
+    }
+
+    /// Whether a window would take the dragged tab let go over its terminal (`GhosttySurfaceView.AppDrops`).
+    func accepts(in window: NSWindow?) -> Bool { target(window) != nil }
+
+    /// Takes the dragged tab, let go over a window's terminal: into the ghost, or into the
+    /// space another window shows.
+    func take(in window: NSWindow?) -> Bool {
+        guard let id = target(window), let tab = carried, let store = Windows.shared.store else { return false }
+        dropped = true
+        if id == Windows.shared.ghost?.window { Windows.shared.keepGhost(store: store) }
+        else { Windows.shared.moveTab(tab, to: id, store: store) }
+        return true
+    }
+
+    /// The window a tab let go over `window` goes to: the ghost, or another window than its own.
+    private func target(_ window: NSWindow?) -> String? {
+        let windows = Windows.shared
+        guard let tab = carried, let window, let id = windows.id(of: window), let store = windows.store else { return nil }
+        if id == windows.ghost?.window { return id }
+        guard window !== source, let space = store.spaces.first(where: { $0.tabs.contains { $0.id == tab } }),
+              windows.home(of: space) != id else { return nil }
+        return id
+    }
+}
+
+extension TabDragWatch {
+    /// Out of every window, the ghost opens and follows the pointer; back over a window, it goes.
+    private func follow() {
+        let windows = Windows.shared
+        guard let tab = carried, let store = windows.store else { return }
+        let ghost = windows.ghost.flatMap { windows.nsWindow($0.window) }
+        if windows.ghost != nil, ghost == nil { return } // still opening
+        let point = NSEvent.mouseLocation
+        // The window under the pointer, under the ghost.
+        let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: ghost?.windowNumber ?? 0)
+        if NSApp.windows.contains(where: { $0.windowNumber == number && $0 !== ghost }) { return windows.dropGhost() }
+        let frame = ghostFrame(at: point)
+        if let ghost { ghost.setFrameOrigin(frame.origin) } else { windows.openGhost(tab: tab, store: store, frame: frame) }
+    }
+
+    /// As large as the window the tab came from, with the pointer over its terminal (which
+    /// takes the drop), near its top left.
+    private func ghostFrame(at point: NSPoint) -> NSRect {
+        let size = source?.frame.size ?? NSSize(width: 1280, height: 800)
+        let x = min(420, size.width - 40), y = min(120, size.height - 40)
+        return NSRect(x: point.x - x, y: point.y - size.height + y, width: size.width, height: size.height)
+    }
+
+    /// Let go where nothing took it: the ghost, if there is one, keeps the tab (let go over its
+    /// title bar or sidebar). Over another window (outside its terminal), the tab goes into
+    /// the space it shows. A moment later: the drop, if any, comes in with the release.
+    private func ended(at point: NSPoint) {
+        guard let tab = carried else { return Windows.shared.dropGhost() }
+        let source = source
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
+            MainActor.assumeIsolated {
+                carried = nil
+                let windows = Windows.shared
+                guard !dropped, let store = windows.store else { return windows.dropGhost() }
+                if windows.ghost != nil { return windows.keepGhost(store: store) }
+                let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+                if let over = NSApp.windows.first(where: { $0.windowNumber == number }).map({ $0.sheetParent ?? $0 }),
+                   over !== source, let target = windows.id(of: over) {
+                    windows.moveTab(tab, to: target, store: store)
                 }
             }
         }

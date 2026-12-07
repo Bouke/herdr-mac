@@ -26,6 +26,8 @@ import TerminalKit
 ///     holdmenu 1187 26                                press and hold the button there, log the menu it opens
 ///     mainmenu File | mainmenu peek File              build that menu bar menu as opening it would (or not), log it
 ///     front                                           order the window front without taking the keyboard
+///     windows | tearoff <tab> | movespace <space> | closewindow <id prefix>   herdr-mac's windows
+///     movetab <tab> <id prefix | main>                let a dragged tab go over that window
 ///     lagwatch 15                                     for 15 s, how late the main thread runs what's queued for it
 ///     lagstart | mark tab 3 | lagstop                 the worst main-thread delay per marked step in between
 /// Main-thread delays per marked step (lagstart … mark … lagstop).
@@ -288,6 +290,68 @@ enum DebugHarness {
             log.append("doc: " + (store?.spaces.map { "\($0.id.prefix(8))[\($0.tabs.map { String($0.id.prefix(8)) }.joined(separator: ","))]" }.joined(separator: " ") ?? "-"))
             delay = 0
         case "where": log.append("where: \(window.map { "\($0.frame)" } ?? "no window")"); delay = 0
+        case "windows":
+            // Each open window: its id, frame, what it shows and its spaces.
+            let w = Windows.shared
+            for id in w.open {
+                let ns = w.nsWindow(id)
+                let spaces = store?.spaces.filter { w.home(of: $0) == id }.map { "\($0.id)\($0.window.map { "@\($0.prefix(8))" } ?? "")" } ?? []
+                log.append("window \(id.isEmpty ? "main" : String(id.prefix(8))): \(ns.map { "\($0.frame)" } ?? "-") shows \(ns.flatMap { Shown.byWindow[$0.windowNumber] } ?? "nil") spaces \(spaces.joined(separator: " "))")
+            }
+            delay = 0
+        case "tearoff":
+            // tearoff <tab>: Move to New Window on that tab's row.
+            guard let store else { finish("no store"); return }
+            Windows.shared.moveToNewWindow(tab: arg, store: store)
+            delay = 1.5
+        case "movespace":
+            // movespace <space>: Move to New Window on that space's header.
+            guard let store else { finish("no store"); return }
+            Windows.shared.moveToNewWindow(space: arg, store: store)
+            delay = 1.5
+        case "movetab":
+            // movetab <tab> <window prefix | main>: let go over that window.
+            let v = arg.split(separator: " ").map(String.init)
+            guard v.count == 2, let store, let target = Windows.shared.open.first(where: { v[1] == "main" ? $0.isEmpty : !$0.isEmpty && $0.hasPrefix(v[1]) })
+            else { finish("bad movetab: \(arg)"); return }
+            Windows.shared.moveTab(v[0], to: target, store: store)
+            delay = 1.5
+        case "winframe", "winrows":
+            // winframe <id prefix | main> x y w h: place that window (bottom-left origin) over
+            // the others without the keyboard. winrows <id prefix | main>: its sidebar's rows
+            // in screen points from the top left, and its terminal area's middle.
+            let v = arg.split(separator: " ").map(String.init)
+            guard let first = v.first, let id = Windows.shared.open.first(where: { first == "main" ? $0.isEmpty : !$0.isEmpty && $0.hasPrefix(first) }),
+                  let w = Windows.shared.nsWindow(id) else { finish("no window \(arg)"); return }
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            if cmd == "winframe" {
+                let n = v.dropFirst().compactMap(Double.init)
+                guard n.count == 4 else { finish("bad winframe: \(arg)"); return }
+                w.setFrame(NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), display: true)
+                w.orderFrontRegardless()
+                delay = 0.5
+            } else {
+                func tables(_ v: NSView) -> [NSTableView] { (v as? NSTableView).map { [$0] } ?? v.subviews.flatMap(tables) }
+                guard let table = w.contentView.map(tables)?.first else { finish("no sidebar"); return }
+                for i in 0..<table.numberOfRows {
+                    let r = w.convertToScreen(table.convert(table.rect(ofRow: i), to: nil))
+                    log.append(String(format: "row %d: x %.0f y %.0f w %.0f h %.0f", i, r.minX, top - r.maxY, r.width, r.height))
+                }
+                let f = w.frame
+                log.append(String(format: "window: x %.0f y %.0f w %.0f h %.0f (top-left origin)", f.minX, top - f.maxY, f.width, f.height))
+                delay = 0
+            }
+        case "newwindow":
+            // newwindow <folder>: File → New Window, with its shell there.
+            guard let store else { finish("no store"); return }
+            let id = Windows.shared.newWindow()
+            Task { _ = try? await store.newSpace(folder: arg, window: id) }
+            delay = 1.5
+        case "closewindow":
+            // closewindow <id prefix>: as the window's close button.
+            guard let id = Windows.shared.open.first(where: { !$0.isEmpty && $0.hasPrefix(arg) }) else { finish("no window \(arg)"); return }
+            Windows.shared.nsWindow(id)?.performClose(nil)
+            delay = 1.5
         case "holdmenu":
             // holdmenu x y: press and hold the button there until its own menu opens (as a
             // person holding it), log what that menu shows, close it.

@@ -20,14 +20,17 @@ struct HerdrMacApp: App {
         // AppKit's window restoration sometimes brings the app back with no window at all
         // (after a kill). The terminals live in herdr-core, so there's nothing to restore.
         UserDefaults.standard.register(defaults: ["ApplePersistenceIgnoreState": true])
+        // A tab dragged from a sidebar, let go over a terminal: taken by that window.
+        GhosttySurfaceView.appDrops = .init(types: [NSPasteboard.PasteboardType(TabDrag.type.identifier)],
+                                            accepts: { TabDragWatch.shared.accepts(in: $0) },
+                                            take: { TabDragWatch.shared.take(in: $0) })
     }
 
     var body: some Scene {
-        // One fixed view type: SwiftUI remembers the window's place (frame autosave) under a
-        // name made from this type, so modifiers stay inside MainWindow, or every change to
-        // them would start a new name and forget where the window was.
-        WindowGroup("Herdr", id: "main") {
-            MainWindow(store: store, look: look, mods: mods, places: places)
+        // A window by its id (`Windows`): nil for the main one. Opening an id that's open
+        // brings that window forward.
+        WindowGroup("Herdr", id: "main", for: String.self) { $id in
+            MainWindow(store: store, look: look, mods: mods, places: places, window: id ?? Windows.main)
         }
         .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unified)
@@ -50,16 +53,27 @@ struct MainWindow: View {
     let look: Look
     let mods: ModHost
     let places: ModPlaces
+    let window: String
+    @Environment(\.openWindow) private var openWindow
+    /// Once for the app, not per window: a second `store.start()` would connect again.
+    private static var started = false
 
     var body: some View {
-        ContentView()
+        ContentView(window: window)
             .environment(store)
             .environment(look)
             .environment(mods)
             .environment(places)
-            .task { look.start(); store.start(); Alerts.shared.start(store: store, look: look) }
+            .task {
+                guard !Self.started else { return }
+                Self.started = true
+                look.start(); store.start(); Alerts.shared.start(store: store, look: look)
+                Windows.shared.openWindow = { openWindow(id: "main", value: $0) }
+                Windows.shared.store = store
+                Windows.shared.reopenSaved()
+            }
             .frame(minWidth: 640, minHeight: 360)
-            .background(WindowPlace())
+            .background(WindowPlace(id: window, store: store))
             // Light or dark as the system is, unless Herdr's settings.json forces one.
             .preferredColorScheme(look.forcedScheme)
     }
@@ -82,4 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { MainActor.assumeIsolated { Alerts.shared.dockMenu() } }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Before SwiftUI closes the windows on the way out: they aren't closed by the person.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { Windows.shared.quitting = true }
+        return .terminateNow
+    }
 }

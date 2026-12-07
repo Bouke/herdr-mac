@@ -46,7 +46,7 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
         // showing it (another HerdrMac's, herdr-app's). Unfocused until it has the keyboard.
         syncFocus(firstResponder: false)
         updateTrackingAreas()
-        registerForDraggedTypes(Self.dropTypes)
+        registerForDraggedTypes(Self.dropTypes + (Self.appDrops?.types ?? []))
         setColorScheme(dark: GhosttyRuntime.shared.dark)
         schemeObserver = NotificationCenter.default.addObserver(forName: GhosttyRuntime.colorSchemeChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setColorScheme(dark: GhosttyRuntime.shared.dark) }
@@ -292,11 +292,33 @@ public final class GhosttySurfaceView: NSView, @preconcurrency NSTextInputClient
     /// for a shell; text as text. Through the program's paste handling, like a paste.
     static let dropTypes: [NSPasteboard.PasteboardType] = [.fileURL, .string]
 
+    /// Drops of the app's own kinds (a tab dragged from a sidebar), which the app takes over a
+    /// terminal: AppKit offers a drag to the view under the pointer, and a SwiftUI drop zone
+    /// around this view never sees it. Set before the first terminal.
+    public struct AppDrops {
+        public let types: [NSPasteboard.PasteboardType]
+        /// Whether one let go over this window would be taken.
+        public let accepts: @MainActor (NSWindow?) -> Bool
+        /// Takes it; false: not taken (it slides back).
+        public let take: @MainActor (NSWindow?) -> Bool
+        public init(types: [NSPasteboard.PasteboardType], accepts: @escaping @MainActor (NSWindow?) -> Bool,
+                    take: @escaping @MainActor (NSWindow?) -> Bool) {
+            self.types = types; self.accepts = accepts; self.take = take
+        }
+    }
+    public static var appDrops: AppDrops?
+
+    private func isAppDrop(_ sender: any NSDraggingInfo) -> Bool {
+        Self.appDrops.map { !Set(sender.draggingPasteboard.types ?? []).isDisjoint(with: $0.types) } ?? false
+    }
+
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        !shown || Set(sender.draggingPasteboard.types ?? []).isDisjoint(with: Self.dropTypes) ? [] : .copy
+        if isAppDrop(sender) { return shown && Self.appDrops?.accepts(window) == true ? .move : [] }
+        return !shown || Set(sender.draggingPasteboard.types ?? []).isDisjoint(with: Self.dropTypes) ? [] : .copy
     }
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if isAppDrop(sender) { return shown && Self.appDrops?.take(window) == true }
         guard shown, let surface else { return false }
         if let remoteFiles {
             let files = (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []

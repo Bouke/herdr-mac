@@ -39,6 +39,9 @@ public final class HerdrStore {
     public private(set) var spaces: [Space] = []
     private var documentSpaces: [Space] = [] { didSet { mergeSpaces() } }
     private var pendingTabs: [PendingTab] = [] { didSet { mergeSpaces() } }
+    /// Windows spaces are being put in (nil: the main one), shown at once, until it's written:
+    /// another client may write the document in between, adopting a new space in no window.
+    private var placements: [String: String?] = [:] { didSet { mergeSpaces() } }
 
     /// Other machines herdr-core reaches, by name. Their spaces follow this Mac's in `spaces`.
     public private(set) var machines: [Machine] = [] { didSet { mergeSpaces() } }
@@ -49,11 +52,14 @@ public final class HerdrStore {
 
     private func mergeSpaces() {
         let placed = Set((documentSpaces + machineSpaces.values.joined()).flatMap { $0.tabs.flatMap(\.terminals) })
-        let pending = pendingTabs + HerdrDocument.labelledTabs(Array(terminals.values), placed: placed)
+        // Not the tabs newShell is starting: it adds them itself, with their window.
+        let labelled = HerdrDocument.labelledTabs(Array(terminals.values), placed: placed).filter { !starting.contains($0.tab.id) }
+        let pending = pendingTabs + labelled
         // Each machine's tabs started here go with that machine's spaces.
         let on = { (machine: String?) in pending.filter { HerdrDocument.split($0.space).machine == machine } }
-        let merged = HerdrDocument.merge(documentSpaces, pending: on(nil))
+        var merged = HerdrDocument.merge(documentSpaces, pending: on(nil))
             + machines.flatMap { HerdrDocument.merge(machineSpaces[$0.name] ?? [], pending: on($0.name)) }
+        for i in merged.indices { if let window = placements[merged[i].id] { merged[i].window = window } }
         if merged != spaces { spaces = merged; Hitches.changed("store.spaces") }
     }
     public private(set) var documentVersion: Int = 0
@@ -345,9 +351,11 @@ public final class HerdrStore {
     /// `machine`: for a new space (space nil), the machine it goes on (nil: this Mac); a
     /// space's own machine otherwise. There, it starts in that machine's shell, in its home
     /// unless a folder is known; `line` is a command for that shell (an agent), as `argv`
-    /// can only name this Mac's programs.
+    /// can only name this Mac's programs. `window`: for a new space, the window it shows in
+    /// (nil: the main window).
     public func newShell(in space: Space?, on machine: String? = nil, folder: String? = nil, name: String = "",
-                         argv: [String]? = nil, line: String? = nil, started: ((String) -> Void)? = nil) async throws -> String {
+                         argv: [String]? = nil, line: String? = nil, window: String? = nil,
+                         started: ((String) -> Void)? = nil) async throws -> String {
         guard let client else { throw HcError("not connected") }
         let machine = space.map(\.machine) ?? machine
         let cwd = folder ?? space.flatMap { s in s.folder ?? s.tabs.last?.terminals.first.flatMap { terminals[$0]?.cwd } }
@@ -378,7 +386,10 @@ public final class HerdrStore {
         if let cwd { record["cwd"] = .string(cwd) }
         events.provisional(record)
         terminals = events.byAddress; Hitches.changed("store.terminals")
-        pendingTabs.append(PendingTab(space: here(spaceID), folder: cwd, tab: SpaceTab(id: here(tabID), name: "", index: 0, terminals: [address])))
+        let window = space == nil ? window : nil
+        if let window { placements[here(spaceID)] = window }
+        pendingTabs.append(PendingTab(space: here(spaceID), folder: cwd, tab: SpaceTab(id: here(tabID), name: "", index: 0, terminals: [address]),
+                                      window: window))
         onStarted.removeValue(forKey: tabID)?(address)
         // Shown and selectable now; Herdr's document follows (reconcile adopts it if this fails),
         // one tab after the other: ⌘T held starts many, and racing writes would put them in
@@ -387,9 +398,13 @@ public final class HerdrStore {
         let local = HerdrDocument.split(address).id
         tabWrites = Task {
             await before?.value
-            defer { starting.remove(tabID); reconcile() }
+            defer { starting.remove(tabID); placements[here(spaceID)] = nil; reconcile() }
             try? await editDocument(on: machine) {
-                HerdrDocument.adding(terminal: local, tab: tabID, space: spaceID, folder: cwd ?? "", name: name, in: $0)
+                let added = HerdrDocument.adding(terminal: local, tab: tabID, space: spaceID, folder: cwd ?? "", name: name, window: window, in: $0) ?? $0
+                // Another client (herdr-app, another window's app) may have adopted it first,
+                // from its labels: in no window then.
+                guard let window else { return added }
+                return HerdrDocument.placing(spaces: [spaceID], in: window, in: added) ?? added
             }
         }
         return address
@@ -397,14 +412,14 @@ public final class HerdrStore {
 
     /// Starts a shell in `folder` in a new space (Herdr's `space.new`), named as Herdr names
     /// it: after the folder or its repo.
-    public func newSpace(folder: String, name: String = "", started: ((String) -> Void)? = nil) async throws -> String {
-        try await newShell(in: nil, folder: folder, name: name, started: started)
+    public func newSpace(folder: String, name: String = "", window: String? = nil, started: ((String) -> Void)? = nil) async throws -> String {
+        try await newShell(in: nil, folder: folder, name: name, window: window, started: started)
     }
 
     /// Opens a closed space again, as Herdr does from its recent spaces: a new space in its
     /// folder, with its name, and a fresh shell.
-    public func reopen(_ space: RecentSpace, started: ((String) -> Void)? = nil) async throws -> String {
-        let address = try await newSpace(folder: space.folder, name: space.name, started: started)
+    public func reopen(_ space: RecentSpace, window: String? = nil, started: ((String) -> Void)? = nil) async throws -> String {
+        let address = try await newSpace(folder: space.folder, name: space.name, window: window, started: started)
         setRecent(recent.filter { $0 != space })
         return address
     }
@@ -456,8 +471,9 @@ public final class HerdrStore {
         }
     }
 
-    /// Moves a tab into a new space of its own, in its first terminal's folder.
-    public func moveTabToNewSpace(_ id: String) async throws {
+    /// Moves a tab into a new space of its own, in its first terminal's folder, shown in
+    /// `window` (nil: the main window).
+    public func moveTabToNewSpace(_ id: String, window: String? = nil) async throws {
         guard let client else { throw HcError("not connected") }
         let tab = spaces.flatMap(\.tabs).first { $0.id == id }
         let (machine, local) = HerdrDocument.split(id)
@@ -465,10 +481,22 @@ public final class HerdrStore {
         let folder = tab?.terminals.first.flatMap { terminals[$0]?.cwd }
             ?? spaces.first { $0.tabs.contains { $0.id == id } }?.folder
             ?? FileManager.default.homeDirectoryForCurrentUser.path
-        let space = HerdrDocument.newId("sp")
-        try await editDocument(on: machine) { HerdrDocument.moving(tab: local, toNewSpace: space, folder: folder, in: $0) }
+        let space = HerdrDocument.newId("sp"), shown = machine.map { "\($0)/\(space)" } ?? space
+        placements[shown] = window
+        defer { placements[shown] = nil }
+        try await editDocument(on: machine) { HerdrDocument.moving(tab: local, toNewSpace: space, folder: folder, window: window, in: $0) }
         for t in tab?.terminals ?? [] {
             _ = try? await client.call("terminal.label", ["terminal": .string(t), "labels": ["herdr.space": .string(space)]])
+        }
+    }
+
+    /// Shows spaces in `window` (nil: the main window), in each one's machine's document.
+    public func place(spaces ids: [String], in window: String?) async throws {
+        for id in ids { placements[id] = window }
+        defer { for id in ids { placements[id] = nil } }
+        for (machine, local) in Dictionary(grouping: ids.map(HerdrDocument.split), by: \.machine) {
+            let local = Set(local.map(\.id))
+            try await editDocument(on: machine) { HerdrDocument.placing(spaces: local, in: window, in: $0) }
         }
     }
 

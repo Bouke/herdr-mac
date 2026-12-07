@@ -71,6 +71,8 @@ public struct Space: Identifiable, Sendable, Equatable {
     /// The machine it is on (nil: this Mac). Its ids and terminals then start with `<machine>/`.
     public var machine: String?
     public var tabs: [SpaceTab]
+    /// The herdr-mac window it shows in (Herdr's document, `"window"`); nil: the main window.
+    public var window: String? = nil
 }
 
 /// Another machine herdr-core reaches (over ssh), as `machine.list` reports it.
@@ -163,7 +165,11 @@ public struct PendingTab: Equatable, Sendable {
     public let space: String
     public let folder: String?
     public let tab: SpaceTab
-    public init(space: String, folder: String?, tab: SpaceTab) { self.space = space; self.folder = folder; self.tab = tab }
+    /// For a new space: the window it shows in (nil: the main window).
+    public let window: String?
+    public init(space: String, folder: String?, tab: SpaceTab, window: String? = nil) {
+        self.space = space; self.folder = folder; self.tab = tab; self.window = window
+    }
 }
 
 /// Herdr's spaces and tabs, from the `herdr-app` core document.
@@ -187,7 +193,7 @@ public enum HerdrDocument {
                                 paneNames: Dictionary(uniqueKeysWithValues: names.map { (on($0.key), $0.value) }))
             }
             return Space(id: on(id), name: s["name"].string ?? "", folder: s["folder"].string,
-                         machine: machine ?? s["machine"].string, tabs: tabs)
+                         machine: machine ?? s["machine"].string, tabs: tabs, window: s["window"].string.flatMap { $0.isEmpty ? nil : $0 })
         }
     }
 
@@ -218,7 +224,7 @@ public enum HerdrDocument {
                 tab.index = out[i].tabs.count
                 out[i].tabs.append(tab)
             } else {
-                out.append(Space(id: p.space, name: "", folder: p.folder, machine: split(p.space).machine, tabs: [p.tab]))
+                out.append(Space(id: p.space, name: "", folder: p.folder, machine: split(p.space).machine, tabs: [p.tab], window: p.window))
             }
         }
         return out
@@ -286,7 +292,8 @@ public enum HerdrDocument {
     /// Herdr's adoption of a terminal labelled with a space and tab: beside the last pane of
     /// its tab (split right), else as a new last tab of its space, else as a new space in
     /// `folder`. Nil when the document already shows it.
-    public static func adding(terminal: String, tab: String, space: String, folder: String, name: String = "", in value: JSON) -> JSON? {
+    public static func adding(terminal: String, tab: String, space: String, folder: String, name: String = "",
+                              window: String? = nil, in value: JSON) -> JSON? {
         guard !terminals(in: value).contains(terminal) else { return nil }
         var spaces = value["spaces"].array ?? []
         let pane = newId("p")
@@ -301,22 +308,43 @@ public enum HerdrDocument {
             }
             spaces[si]["tabs"] = .array(tabs)
         } else {
-            spaces.append(["id": .string(space), "name": .string(name), "folder": .string(folder), "tabs": [Self.tab(tab, pane: pane, terminal: terminal)]])
+            var new: JSON = ["id": .string(space), "name": .string(name), "folder": .string(folder), "tabs": [Self.tab(tab, pane: pane, terminal: terminal)]]
+            if let window { new["window"] = .string(window) }
+            spaces.append(new)
         }
         var out = value
         out["spaces"] = .array(spaces)
         return out
     }
 
-    /// A tab moved into a new space of its own, last, in `folder` (Herdr names it after that).
-    /// Its old space closes when it was its last tab.
-    public static func moving(tab id: String, toNewSpace space: String, folder: String, in value: JSON) -> JSON? {
+    /// A tab moved into a new space of its own, last, in `folder` (Herdr names it after that),
+    /// shown in `window` (nil: the main window). Its old space closes when it was its last tab.
+    public static func moving(tab id: String, toNewSpace space: String, folder: String, window: String? = nil, in value: JSON) -> JSON? {
         guard var spaces = value["spaces"].array,
               let from = spaces.firstIndex(where: { ($0["tabs"].array ?? []).contains { $0["id"].string == id } }) else { return nil }
         var tabs = spaces[from]["tabs"].array ?? []
         let tab = tabs.remove(at: tabs.firstIndex { $0["id"].string == id }!)
         if tabs.isEmpty { spaces.remove(at: from) } else { spaces[from]["tabs"] = .array(tabs) }
-        spaces.append(["id": .string(space), "name": "", "folder": .string(folder), "tabs": [tab]])
+        var new: JSON = ["id": .string(space), "name": "", "folder": .string(folder), "tabs": [tab]]
+        if let window { new["window"] = .string(window) }
+        spaces.append(new)
+        var out = value
+        out["spaces"] = .array(spaces)
+        return out
+    }
+
+    /// Spaces shown in `window` (nil: the main window, as a space without one). herdr-app keeps
+    /// fields it doesn't know on a space, so this survives its writes. Nil when nothing changes.
+    public static func placing(spaces ids: Set<String>, in window: String?, in value: JSON) -> JSON? {
+        guard var spaces = value["spaces"].array else { return nil }
+        var changed = false
+        for i in spaces.indices where ids.contains(spaces[i]["id"].string ?? "") && spaces[i]["window"].string != window {
+            guard case .object(var fields) = spaces[i] else { continue }
+            fields["window"] = window.map(JSON.string)
+            spaces[i] = .object(fields)
+            changed = true
+        }
+        guard changed else { return nil }
         var out = value
         out["spaces"] = .array(spaces)
         return out
